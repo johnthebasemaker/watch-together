@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Watch Together</title>
+<script src="peerjs.min.js"></script>
+<style>
+  :root { color-scheme: dark; --bg:#101214; --panel:#1b1f23; --line:#39414a; --text:#f1f3f5; --dim:#aab3bd; --go:#ffc247; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.45 system-ui, sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:16px; }
+  h1 { font-size:26px; margin:8px 0 20px; }
+  h2 { font-size:18px; margin:0 0 8px; }
+  section, .panel { background:var(--panel); border-radius:12px; padding:16px; margin-bottom:12px; }
+  p { margin:0 0 10px; color:var(--dim); }
+  button, .file { min-height:48px; padding:0 18px; border:1px solid var(--line); border-radius:10px; background:#262c32;
+    color:var(--text); font:inherit; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  .go { background:var(--go); border-color:var(--go); color:#1a1300; font-weight:650; width:100%; }
+  :focus-visible, .file:focus-within { outline:3px solid #7cc4ff; outline-offset:2px; }
+  .file input { position:absolute; opacity:0; width:1px; height:1px; }
+  #stage { position:relative; background:#000; border-radius:12px; overflow:hidden; margin-bottom:12px; }
+  #v { display:block; width:100%; aspect-ratio:16/9; background:#000; }
+  #stage:fullscreen { border-radius:0; }
+  #stage:fullscreen #v { width:100%; height:100%; aspect-ratio:auto; }
+  #controls { position:absolute; inset:auto 0 0; padding:28px 12px 12px; background:linear-gradient(transparent, #000c); transition:opacity .2s; }
+  #stage.quiet #controls:not(:focus-within) { opacity:0; pointer-events:none; }
+  #controls .row { display:flex; gap:8px; align-items:center; }
+  #controls button { padding:0 12px; background:#262c32d9; }
+  #time { margin-left:auto; font-variant-numeric:tabular-nums; font-size:15px; }
+  #resume { position:absolute; inset:0; margin:auto; width:220px; height:64px; }
+  #loading { position:absolute; inset:0 0 70px; margin:auto; width:max-content; height:max-content; padding:8px 16px; border-radius:10px; background:#000c; color:var(--text); }
+  input[type=range] { width:100%; height:36px; accent-color:var(--go); margin:0; }
+  label.slider { display:block; margin-bottom:6px; }
+  label.check { display:flex; gap:10px; align-items:flex-start; min-height:44px; }
+  label.check input { width:22px; height:22px; flex:none; accent-color:var(--go); }
+  #code { flex:1 1 160px; min-width:0; min-height:48px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--text); font:inherit; }
+  #list button { width:100%; justify-content:flex-start; text-align:left; padding:10px 14px; margin-top:8px; overflow-wrap:anywhere; }
+  #list button[aria-current=true] { border-color:var(--go); }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  #status { color:var(--text); margin:0; }
+  #warn { color:#ffb4a2; margin:10px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Watch Together</h1>
+
+  <div id="join">
+    <section id="codeStep">
+      <h2>Got a room code?</h2>
+      <form id="codeForm" class="actions" style="margin:0">
+        <input id="code" aria-label="Room code" placeholder="abcd-efgh" maxlength="12" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <button>Join room</button>
+      </form>
+      <p id="codeError" role="alert" style="margin:10px 0 0;color:#ffb4a2"></p>
+    </section>
+    <section id="modeStep">
+      <h2>Or start a room: who has the movies?</h2>
+      <label class="check"><input type="radio" name="mode" id="modeBoth" checked><span>We both have the files. Best quality, only your voices use the internet.</span></label>
+      <label class="check"><input type="radio" name="mode" id="modeLive"><span>Only I have them. Send them live from this device.</span></label>
+    </section>
+    <section id="guestStep" hidden>
+      <h2>Your friend invited you to a movie</h2>
+      <p id="guestText" style="margin:0"></p>
+    </section>
+    <section id="pickStep">
+      <h2>Choose movies</h2>
+      <p id="pickText"></p>
+      <label class="file"><span>Choose movies</span><input id="pick" type="file" multiple accept="video/*,.mkv"></label>
+      <p id="picked" style="margin:10px 0 0"></p>
+    </section>
+    <section>
+      <h2>Put on headphones</h2>
+      <p>Otherwise your friend hears your movie through your microphone. Wired sounds best.</p>
+      <button id="enter" class="go">Join and turn on microphone</button>
+      <p id="joinError" role="alert" style="margin:10px 0 0;color:#ffb4a2"></p>
+    </section>
+  </div>
+
+  <div id="room" hidden>
+    <div id="stage">
+      <video id="v" playsinline preload="auto"></video>
+      <button id="resume" class="go" hidden>Tap to continue</button>
+      <p id="loading" hidden>Loading…</p>
+      <div id="controls">
+        <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Movie position" disabled>
+        <div class="row">
+          <button id="play" disabled>Play</button>
+          <button id="back" aria-label="Back 10 seconds" disabled>−10s</button>
+          <button id="fwd" aria-label="Forward 10 seconds" disabled>+10s</button>
+          <span id="time">0:00</span>
+          <button id="full" aria-label="Full screen">Full</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <p style="margin:0 0 4px">Room code: <strong id="roomCode" style="color:var(--text);user-select:all"></strong></p>
+      <p id="status" role="status">Connecting…</p>
+      <p id="net" style="margin:4px 0 0;font-size:15px;font-variant-numeric:tabular-nums"></p>
+      <p id="warn" role="alert" hidden></p>
+      <div class="actions">
+        <button id="invite">Invite friend</button>
+        <button id="mute" aria-pressed="false">Mute me</button>
+        <label class="file"><span>Add movies</span><input id="repick" type="file" multiple accept="video/*,.mkv"></label>
+      </div>
+    </div>
+    <div class="panel" id="listPanel" hidden>
+      <h2>Movies on this device</h2>
+      <div id="list"></div>
+    </div>
+    <div class="panel">
+      <label class="slider">Movie volume <input id="movieVol" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+      <label class="slider">Friend's voice <input id="voiceVol" type="range" min="0" max="1" step="0.01" value="1"></label>
+      <label class="check"><input id="duck" type="checkbox" checked><span>Lower the movie while your friend talks</span></label>
+      <label class="check"><input id="raw" type="checkbox"><span>Turn off echo removal. Try this if the movie sounds thin or muffled. Headphones only.</span></label>
+    </div>
+  </div>
+  <audio id="voice" autoplay></audio>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const v = $('v');
+const CODE = 'abcdefghijkmnpqrstuvwxyz23456789'; // 32 letters, none that look alike
+
+// ---------- Room: the code lives in the link after #, so opening the link is joining ----------
+// A link ending in .file means both people have the movies; otherwise the host sends them live.
+// .code means the code was typed in: the host's choice is not known until the phones connect.
+let [room, kind] = location.hash.slice(1).split('.'), invited = true, live = kind !== 'file';
+if (!/^[a-km-np-z2-9]{8}$/.test(room)) {
+  room = [...crypto.getRandomValues(new Uint8Array(8))].map(b => CODE[b & 31]).join('');
+  live = false;
+  sessionStorage.host = room;
+}
+if (sessionStorage.host === room) invited = false; // the host reloading still sees the host screen
+const showCode = () => room.slice(0, 4) + '-' + room.slice(4);
+$('roomCode').textContent = showCode();
+$('codeForm').onsubmit = e => {
+  e.preventDefault();
+  const typed = $('code').value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (/^[a-km-np-z2-9]{8}$/.test(typed)) location.hash = typed + '.code';
+  else $('codeError').textContent = 'That code does not look right. It has 8 letters or numbers, like abcd-efgh.';
+};
+function showMode() {
+  history.replaceState(null, '', '#' + room + (invited && kind === 'code' ? '.code' : live ? '' : '.file'));
+  $('modeStep').hidden = $('codeStep').hidden = invited;
+  $('guestStep').hidden = !invited;
+  $('pickStep').hidden = invited && live && kind !== 'code';
+  $('modeLive').checked = live; $('modeBoth').checked = !live;
+  if (invited && kind === 'code') {
+    $('guestText').textContent = `Room ${showCode()}`;
+    $('pickText').textContent = 'If you have the movie files, choose them. If your friend sends the movie live, skip this.';
+    return;
+  }
+  $('guestText').textContent = live ? 'Nothing to download. The movie plays here as soon as you join.' : 'You both play your own copy, kept in step.';
+  $('pickText').textContent = live ? 'They play here and are sent to your friend in their original quality.' : 'Pick the same files your friend has. They stay on this device.';
+}
+$('modeBoth').onchange = $('modeLive').onchange = () => { live = $('modeLive').checked; showMode(); };
+showMode();
+addEventListener('hashchange', () => location.reload());
+
+// ---------- Shared playback state: both players follow S; the highest rev wins ----------
+// wait: play was pressed, and the streaming side will start both phones once enough is loaded.
+let S = { rev: 0, playing: false, wait: false, pos: 0, at: 0, mine: true };
+let offset = 0;       // friend's clock minus mine, in ms
+let samples = [];     // recent [round trip, offset] pairs
+const startedAt = () => S.mine ? S.at : S.at - offset;
+const target = () => S.pos + (S.playing ? Math.max(0, Date.now() - startedAt()) / 1000 : 0);
+
+const streaming = () => live && !!link?.open && !!file !== !!friend?.stream; // exactly one side has the movie file
+const going = () => S.playing || (S.wait && (!!remote || streaming()));
+
+function change(play, pos, ready = false) {
+  pos = Math.max(0, Math.min(pos, v.duration || friend?.duration || 0));
+  const wait = play && !ready && (!!remote || streaming()), playing = play && !wait;
+  // Starting slightly in the future lets both phones begin at the same moment.
+  S = { rev: S.rev + 1, playing, wait, pos, at: Date.now() + (playing ? 300 : 0), mine: true };
+  sendState();
+  lastSeek = 0;
+  follow();
+}
+
+let ourPause = false, lastSeek = 0, seekStart = 0, seekLag = 0.15, correcting = false;
+
+function seekTo(t) {
+  lastSeek = seekStart = performance.now();
+  v.currentTime = Math.min(t, v.duration);
+}
+
+// Streaming side only: stop both phones when the movie runs dry, start both when enough is loaded.
+let stuckAt = 0, need = 3;
+function watchLoading() {
+  const ok = v.readyState >= 3 && !v.seeking;
+  if (S.wait && ok && Math.abs(v.currentTime - S.pos) < 0.2 && ahead() >= need) {
+    need = 3;
+    change(true, S.pos, true);
+  } else if (S.playing && !ok && startedAt() < Date.now() && target() < (v.duration || friend?.duration || 0) - 0.5) {
+    stuckAt ||= Date.now();
+    if (Date.now() - stuckAt > 800) {
+      if (v.readyState >= 1 && v.currentTime > 0) { need = 10; stalls++; }
+      // A player that has just loaded still sits at 0: only trust its position when it is near the shared one.
+      const near = v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - target()) < 5;
+      change(true, near ? v.currentTime : target());
+    }
+  } else stuckAt = 0;
+}
+
+function follow() {
+  if (remote) watchLoading();
+  render();
+  if (v.readyState < 1 || v.seeking) return;
+  const t = Math.min(target(), v.duration), drift = v.currentTime - t;
+  if (!S.playing) {
+    if (!v.paused) { ourPause = true; v.pause(); }
+    $('resume').hidden = true;
+    if (Math.abs(drift) > 0.05) seekTo(t);
+    return;
+  }
+  if (t >= v.duration) { if (!v.ended && Math.abs(drift) > 0.6) seekTo(t); return; }
+  const wait = startedAt() - Date.now();
+  if (wait > 0) {
+    if (Math.abs(drift) > 0.05) seekTo(t);
+    setTimeout(follow, wait);
+    return;
+  }
+  if (v.paused) {
+    v.play().then(() => { $('resume').hidden = true; }, e => { if (e.name === 'NotAllowedError') $('resume').hidden = false; });
+  }
+  // Big gap: jump, allowing for how long jumps take on this phone. Small gap: play 5% faster or slower.
+  if (Math.abs(drift) > 0.6) {
+    if (performance.now() - lastSeek > 3000) seekTo(t + seekLag);
+  } else {
+    correcting = Math.abs(drift) > (correcting ? 0.03 : 0.12);
+  }
+  v.playbackRate = correcting && Math.abs(drift) <= 0.6 ? (drift > 0 ? 0.95 : 1.05) : 1;
+}
+setInterval(follow, 500);
+
+v.addEventListener('seeked', () => {
+  if (S.playing) seekLag = Math.min(2, (performance.now() - seekStart) / 1000);
+  follow();
+});
+v.addEventListener('loadedmetadata', () => {
+  retries = 0;
+  $('seek').max = v.duration;
+  for (const id of ['seek', 'play', 'back', 'fwd']) $(id).disabled = false;
+  sendInfo(); follow(); checkFiles();
+});
+// A pause we did not ask for (phone call, screen off, headphones unplugged) pauses both phones.
+v.addEventListener('pause', () => {
+  if (ourPause) { ourPause = false; return; }
+  if (S.playing && !v.ended && v.readyState > 0) change(false, v.currentTime);
+});
+v.addEventListener('ended', () => { if (S.playing) change(false, v.duration); });
+let retries = 0;
+v.addEventListener('error', () => {
+  if (remote && retries++ < 3) { setTimeout(() => { if (remote) v.src = remote.src + '?' + retries; }, 1000); return; } // a dropped read, not a bad file
+  warn('file', 'This device cannot play that movie file. Convert it on the Mac first, then choose the converted file.');
+});
+v.addEventListener('progress', follow);
+v.addEventListener('timeupdate', () => {
+  // Chrome plays the picture silently when it does not support the sound format.
+  if (v.currentTime - playedFrom > 4 && v.webkitAudioDecodedByteCount === 0)
+    warn('sound', 'This movie has no sound that Chrome can play. Convert it on the Mac first, then choose the converted file.');
+});
+let playedFrom = 0;
+v.addEventListener('playing', () => { playedFrom = v.currentTime; });
+
+// ---------- Connection: first phone claims the room name, the other connects to it ----------
+let peer, link, call, mic, isHost = false, lastSeen = 0, timer, blocked = 0, busy = false, friend = null;
+
+// The introduction service can fail to answer at all: never wait on it forever.
+function watchdog(p) {
+  setTimeout(() => { if (p === peer && !p.open && !link) connect(); }, 8000);
+}
+function retry(ms) {
+  clearTimeout(timer);
+  timer = setTimeout(connect, ms);
+}
+
+function connect() {
+  clearTimeout(timer);
+  const old = peer;
+  peer = link = call = null;
+  pipes.clear();
+  if (friend) friend.ahead = undefined;
+  old?.destroy();
+  samples = []; best = Infinity; cap = Infinity; draining = 0; landed = [];
+  queue = []; asked.clear();
+  checkFiles(); render();
+
+  const p = peer = new Peer('watch2-' + room);
+  watchdog(p);
+  p.on('open', () => { if (p === peer) { isHost = true; render(); } });
+  p.on('connection', c => {
+    if (p === peer && link && c.peer === link.peer && c.label === 'movie') return usePipe(c);
+    if (p !== peer || link) { c.on('open', () => c.close()); return; } // two people only
+    use(c);
+  });
+  p.on('call', c => { if (p === peer && link && c.peer === link.peer) { c.answer(mic); hear(c); } });
+  p.on('disconnected', () => { if (p === peer && !link) retry(2000); });
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (e.type === 'unavailable-id') { joinAsGuest(); p.destroy(); }
+    else if (!link) retry(3000);
+  });
+}
+
+function joinAsGuest() {
+  clearTimeout(timer); // losing the room name also fires 'disconnected', which is not a lost connection
+  isHost = false;
+  const p = peer = new Peer();
+  watchdog(p);
+  p.on('open', () => {
+    if (p !== peer) return;
+    const c = p.connect('watch2-' + room, { reliable: true });
+    use(c);
+    c.on('open', () => { 
+      if (c !== link) return;
+      hear(p.call(c.peer, mic));
+      // Three lanes: on a long or patchy route one lost packet then slows only a third of the movie.
+      for (let i = 0; i < 3; i++) usePipe(p.connect(c.peer, { label: 'movie', serialization: 'raw', reliable: true }));
+    });
+  });
+  p.on('disconnected', () => { if (p === peer && !link) retry(2000); });
+  p.on('error', () => { if (p === peer && !link?.open) retry(3000); });
+}
+
+function use(c) {
+  link = c;
+  lastSeen = 0;
+  setTimeout(() => { if (c === link && !lastSeen) { blocked++; connect(); } }, 15000);
+  c.on('open', () => {
+    if (c !== link) return;
+    for (let i = 0; i < 5; i++) setTimeout(ping, i * 150);
+    sendInfo(); sendState(); render();
+    if (!invited && file) sendPick();
+  });
+  c.on('data', m => { if (c === link) receive(m); });
+  c.on('close', () => { if (c === link) { busy = !lastSeen; retry(busy ? 3000 : 500); render(); } });
+}
+
+function hear(c) {
+  call = c;
+  c.on('stream', s => {
+    $('voice').srcObject = s; $('voice').play().catch(() => {});
+    listen(s);
+    // Clear voice: double the usual bitrate, and first in line when the network is busy.
+    const out = c.peerConnection.getSenders().find(x => x.track?.kind === 'audio'), p = out?.getParameters();
+    if (p?.encodings?.[0]) {
+      Object.assign(p.encodings[0], { maxBitrate: 64000, priority: 'high', networkPriority: 'high' });
+      out.setParameters(p).catch(() => {});
+    }
+  });
+}
+
+const send = m => { if (link?.open) link.send(m); };
+const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(ahead(), 1e6) : -1, stalls, received });
+const sendState = () => send({ type: 'state', rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt() });
+const sendInfo = () => send({ type: 'info', duration: v.duration || 0, live: invited ? null : live, name: file?.name || '', stream: file && v.duration
+  ? { tag, size: file.size, type: file.type, id: `${file.size}-${file.lastModified}` } : null });
+
+function receive(m) {
+  const num = Number.isFinite;
+  if (!m || typeof m !== 'object') return;
+  lastSeen = Date.now(); blocked = 0; busy = false; // only now is the friend really there
+  if (m.type === 'ping' && num(m.t)) {
+    send({ type: 'pong', t: m.t, now: Date.now() });
+    if (friend && num(m.ahead) && num(m.stalls)) { friend.ahead = m.ahead; friend.stalls = m.stalls; }
+    if (num(m.received)) landed = [...landed, [Date.now(), m.received]].slice(-4);
+  }
+  if (m.type === 'pick' && typeof m.name === 'string' && num(m.size)) { // the friend switched movies: follow with our copy
+    wanted = { name: m.name.slice(0, 200), size: m.size };
+    const mine = findWanted();
+    if (mine) { if (mine !== file) load(mine); }
+    else if (live && file) { // we lack this one, so receive it live
+      file = null; sendInfo(); renderList();
+      if (friend?.stream && friend.name === wanted.name) openRemote(friend.stream, friend.duration);
+    }
+    checkFiles(); render();
+  }
+  if (m.type === 'want' && live && file && Array.isArray(m.blocks)) {
+    const ok = m.blocks.filter(n => Number.isInteger(n) && n >= 0 && n * BLOCK < file.size);
+    queue = (m.drop ? ok : [...queue, ...ok]).slice(0, 200);
+    pump();
+  }
+  if (m.type === 'pong' && num(m.t) && num(m.now)) {
+    const trip = Date.now() - m.t;
+    samples = [...samples, [trip, m.now - (m.t + trip / 2)]].slice(-40);
+    offset = samples.reduce((a, b) => b[0] < a[0] ? b : a)[1]; // the quickest reply is the most accurate
+    setRate(trip);
+  }
+  if (m.type === 'info' && num(m.duration)) {
+    const x = m.stream, good = x && num(x.tag) && num(x.size) && x.size > 0 && typeof x.id === 'string' && m.duration > 0;
+    friend = { duration: m.duration, name: String(m.name || '').slice(0, 200), stream: good ? x : null };
+    if (invited && typeof m.live === 'boolean') live = m.live; // the person who started the room decides
+    if (live && good && !file) openRemote(x, m.duration);
+    checkFiles(); render();
+  }
+  if (m.type === 'state' && num(m.rev) && num(m.pos) && num(m.at) && typeof m.playing === 'boolean'
+      && (m.rev > S.rev || (m.rev === S.rev && !isHost))) {
+    S = { rev: m.rev, playing: m.playing, wait: m.wait === true && !m.playing, pos: Math.max(0, m.pos), at: m.at, mine: false };
+    lastSeek = 0;
+    follow();
+  }
+}
+
+setInterval(() => {
+  if (!link?.open) return;
+  if (lastSeen && Date.now() - lastSeen > 10000) connect(); else ping();
+}, 500);
+addEventListener('pagehide', () => peer?.destroy());
+
+// ---------- Sending the movie: raw pieces of the original file, so nothing is re-compressed ----------
+const BLOCK = 256 * 1024, PIECE = 32 * 1024, HEAD = 12; // each piece starts with: movie tag, block number, position in block
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let file = null, files = [], wanted = null, tag = 0, queue = [], rate = 1e6, sent = 0, sentRate = 0, nextSend = 0;
+let best = Infinity, cap = Infinity, draining = 0, landed = [];
+const pipes = new Set();
+const pumping = () => [...pipes].some(c => c.busy);
+const pipeOpen = () => [...pipes].some(c => c.open);
+
+function usePipe(c) {
+  pipes.add(c);
+  c.on('open', () => {
+    if (!pipes.has(c)) return;
+    pump();
+    if ([...pipes].filter(x => x.open).length > 1) return;
+    asked.clear(); want(blockAt, true);
+    retries = 0;
+    if (remote && v.error) v.src = remote.src + '?again';
+  });
+  c.on('data', d => { if (pipes.has(c) && d instanceof ArrayBuffer) arrive(c, d); });
+  c.on('close', () => { if (pipes.has(c) && link) retry(500); });
+}
+
+// Replies slowing down means the movie is filling the line and delaying the voices.
+// Then: note what the line really delivers, let it empty at half speed, and carry on just below that.
+function setRate(trip) {
+  best = Math.min(best + 1, trip);
+  const now = Date.now();
+  if (trip > best + 120) {
+    const [a, b] = [landed[0], landed.at(-1)], measured = b?.[0] > a?.[0] ? (b[1] - a[1]) / (b[0] - a[0]) * 1000 : 0;
+    const line = Math.max(measured, file ? file.size / v.duration / 2 : 0, 1.5e5);
+    if (!draining) { draining = now; cap = line; }
+    cap = Math.min(cap, line);
+    rate = cap / 2;
+    if (now - draining > 4000) { // empty by now, so the route itself got longer: accept that as normal
+      best = Math.min(...samples.slice(-4).map(x => x[0]));
+      draining = 0; rate = cap * 0.9;
+    }
+  } else if (draining) {
+    if (trip < best + 50) { draining = 0; rate = cap * 0.9; }
+  } else if (pumping()) rate = Math.min(2e7, rate * (rate < cap * 0.9 ? 1.25 : 1.05));
+}
+
+const pump = () => { for (const c of pipes) if (c.open && !c.busy) run(c); };
+async function run(c) {
+  c.busy = true;
+  try {
+    while (queue.length && pipes.has(c) && c.open && file) {
+      const n = queue.shift(), f = file, t = tag;
+      const data = new Uint8Array(await f.slice(n * BLOCK, (n + 1) * BLOCK).arrayBuffer());
+      for (let o = 0; o < data.length; o += PIECE) {
+        while (pipes.has(c) && c.open && c.dataChannel.bufferedAmount > 128 * 1024) await sleep(5);
+        const now = performance.now();
+        nextSend = Math.max(nextSend, now - 50) + PIECE / rate * 1000; // shared by all lanes
+        if (nextSend - now > 4) await sleep(nextSend - now);
+        if (!pipes.has(c) || !c.open || f !== file) break;
+        const body = data.subarray(o, o + PIECE), out = new Uint8Array(HEAD + body.length), h = new DataView(out.buffer);
+        h.setUint32(0, t); h.setUint32(4, n); h.setUint32(8, o);
+        out.set(body, HEAD);
+        c.send(out.buffer);
+        sent += body.length;
+      }
+    }
+  } catch { warn('file', 'The movie file can no longer be read. Reload the page and choose it again.'); }
+  c.busy = false;
+}
+setInterval(() => { sentRate = sentRate * 0.6 + sent * 8 / 1e6 * 0.4; sent = 0; }, 1000);
+
+// ---------- Receiving the movie: keep up to 96 MB loaded ahead of what is playing ----------
+const AHEAD = 384, BEHIND = 32, ASK = 32;
+let remote = null, blockAt = 0, stalls = 0, received = 0;
+const got = new Map(), asked = new Set(), waiting = new Map();
+
+const swReady = (async () => {
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  if (!navigator.serviceWorker.controller) {
+    const on = new Promise(r => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+    reg.active?.postMessage('claim');
+    await on;
+  }
+})();
+swReady.catch(() => {});
+
+async function openRemote(x, duration) {
+  if (remote?.id === x.id && remote.size === x.size) { // same movie after a reconnect: keep what is loaded
+    remote.tag = x.tag; asked.clear(); want(blockAt, true);
+    return;
+  }
+  closeRemote();
+  const type = /^video\/[\w.+-]+$/.test(x.type) ? x.type : 'video/mp4';
+  const r = remote = { ...x, type, rate: x.size / duration, src: `stream/${x.tag}` };
+  try { await swReady; } catch { return warn('file', 'This browser cannot receive the movie. Open the link in Chrome, not inside another app.'); }
+  if (r !== remote) return;
+  warn('file', ''); warn('sound', ''); retries = 0;
+  v.src = r.src;
+}
+function closeRemote() {
+  remote = null; blockAt = 0; stalls = 0; need = 3;
+  got.clear(); asked.clear();
+  for (const list of waiting.values()) for (const done of list) done(false);
+  waiting.clear();
+}
+
+// Ask for blocks from n onward. jump: forget earlier requests, the viewer skipped.
+function want(n, jump = false) {
+  if (!remote || !pipeOpen()) return;
+  if (jump) asked.clear();
+  const last = Math.ceil(remote.size / BLOCK), blocks = [];
+  const add = i => { if (i < last && !got.has(i) && !asked.has(i)) { asked.add(i); blocks.push(i); } };
+  if (jump) { add(n); for (const i of waiting.keys()) add(i); }
+  for (let i = n; i < Math.min(last, n + AHEAD) && asked.size < ASK; i++) add(i);
+  if (blocks.length) send({ type: 'want', drop: jump, blocks });
+}
+
+function arrive(c, d) {
+  received += d.byteLength;
+  if (!remote || d.byteLength <= HEAD) return;
+  const h = new DataView(d), n = h.getUint32(4), o = h.getUint32(8), body = new Uint8Array(d, HEAD);
+  const size = Math.min(BLOCK, remote.size - n * BLOCK);
+  if (h.getUint32(0) !== remote.tag || size <= 0) return;
+  if (o === 0) c.part = { n, data: new Uint8Array(size), filled: 0 };
+  const part = c.part;
+  if (!part || part.n !== n || part.filled !== o || o + body.length > size) return;
+  part.data.set(body, o);
+  part.filled += body.length;
+  if (part.filled < size) return;
+  got.set(n, part.data); asked.delete(n); c.part = null;
+  for (const done of waiting.get(n) || []) done(true);
+  waiting.delete(n);
+  const last = Math.ceil(remote.size / BLOCK);
+  for (const i of got.keys()) // keep the ends: the player re-reads the index there
+    if ((i < blockAt - BEHIND || i > blockAt + AHEAD + ASK) && i > 3 && i < last - 8) got.delete(i);
+  want(blockAt);
+}
+
+async function readBytes(start) {
+  const r = remote;
+  if (!r || !Number.isInteger(start) || start < 0 || start >= r.size) return null;
+  const n = blockAt = Math.floor(start / BLOCK);
+  if (!got.has(n)) {
+    const here = new Promise(done => waiting.set(n, [...(waiting.get(n) || []), done]));
+    want(n, !asked.has(n));
+    if (!await here || r !== remote) return null;
+  } else want(n);
+  const parts = [got.get(n).subarray(start - n * BLOCK)];
+  for (let i = n + 1; i < n + 8 && got.has(i); i++) parts.push(got.get(i));
+  return { bytes: await new Blob(parts).arrayBuffer(), type: r.type, size: r.size };
+}
+if (navigator.serviceWorker) navigator.serviceWorker.onmessage = async e => {
+  const port = e.ports[0], r = await readBytes(e.data?.start).catch(() => null);
+  port?.postMessage(r, r ? [r.bytes] : []);
+};
+
+// Seconds of movie ready to play beyond the current moment.
+function ahead() {
+  if (!remote || v.readyState < 2) return 0;
+  let end = v.currentTime;
+  for (let i = 0; i < v.buffered.length; i++)
+    if (v.buffered.start(i) <= end + 0.1 && v.buffered.end(i) > end) end = v.buffered.end(i);
+  if (end >= v.duration - 0.5) return 1e6;
+  const last = Math.ceil(remote.size / BLOCK);
+  let i = blockAt;
+  while (got.has(i)) i++;
+  return i >= last ? 1e6 : end - v.currentTime + (i - blockAt) * BLOCK / remote.rate;
+}
+
+// ---------- Lower the movie while the friend talks ----------
+let ears, talkedAt = 0;
+function listen(stream) {
+  ears ||= new AudioContext();
+  ears.resume();
+  const a = ears.createAnalyser(), d = new Float32Array(a.fftSize);
+  ears.createMediaStreamSource(stream).connect(a);
+  const id = setInterval(() => {
+    if ($('voice').srcObject !== stream) return clearInterval(id);
+    a.getFloatTimeDomainData(d);
+    let sum = 0;
+    for (const x of d) sum += x * x;
+    if (Math.sqrt(sum / d.length) > 0.02) talkedAt = performance.now();
+  }, 50);
+}
+setInterval(() => {
+  const low = $('duck').checked && talkedAt && performance.now() - talkedAt < 900;
+  const goal = $('movieVol').value * (low ? 0.4 : 1);
+  if (Math.abs(v.volume - goal) > 0.005) v.volume += (goal - v.volume) * (goal < v.volume ? 0.4 : 0.12); // down fast, back up gently
+}, 50);
+
+// ---------- Microphone ----------
+async function openMic() {
+  const clean = !$('raw').checked;
+  const next = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: clean, noiseSuppression: true, autoGainControl: true } });
+  next.getAudioTracks()[0].enabled = $('mute').getAttribute('aria-pressed') !== 'true';
+  return next;
+}
+$('raw').onchange = async () => {
+  mic.getTracks().forEach(t => t.stop());
+  try {
+    mic = await openMic();
+    await call?.peerConnection?.getSenders().find(s => s.track?.kind === 'audio')?.replaceTrack(mic.getAudioTracks()[0]);
+    warn('mic', '');
+  } catch { warn('mic', 'The microphone stopped. Reload the page to turn it back on.'); }
+};
+
+// ---------- Screen ----------
+const warnings = {};
+function warn(key, text) {
+  warnings[key] = text;
+  const all = Object.values(warnings).filter(Boolean).join(' ');
+  if ($('warn').textContent !== all) $('warn').textContent = all;
+  $('warn').hidden = !all;
+}
+const sendPick = () => send({ type: 'pick', name: file.name, size: file.size });
+const findWanted = () => wanted && (files.find(f => f.name === wanted.name && f.size === wanted.size) || files.find(f => f.name === wanted.name));
+const sameFile = () => file.size === friend.stream.size && file.name === friend.name;
+function checkFiles() {
+  const gap = file && friend?.stream && v.duration ? Math.abs(friend.duration - v.duration) : 0;
+  warn('pick', !live && file && wanted && !findWanted() ? `Your friend is playing ${wanted.name}. Tap Add movies and choose your copy.` : '');
+  warn('match', gap > 1.5 ? `Your movie files differ in length by ${Math.round(gap)} seconds, so scenes may not line up. Use the same file on both phones.` : '');
+}
+const clock = s => {
+  s = Math.floor(s || 0);
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+};
+let dragging = false;
+function render() {
+  const text = link?.open && lastSeen
+    ? (file && friend?.stream ? (sameFile() ? 'Connected. You both have the same movie file.' : 'Connected. You can talk and watch.')
+      : live && (file || friend?.stream) ? 'Connected. You can talk and watch.'
+      : file ? 'Connected. Your friend has not chosen a movie yet.'
+      : friend?.stream ? `Connected. Choose your copy of ${friend.name || 'the movie'}.`
+      : 'Connected. Nobody has chosen a movie yet.')
+    : blocked >= 2 ? 'Your friend is there, but a network is blocking the connection. Switch one phone between Wi-Fi and mobile data.'
+    : busy ? 'Two people are already in this room. Trying again…'
+    : isHost ? 'Waiting for your friend. Tap Invite friend to send the link.' : 'Connecting…';
+  if ($('status').textContent !== text) $('status').textContent = text;
+  const sending = streaming(), left = remote ? ahead() : friend?.ahead, slow = Math.max(stalls, friend?.stalls || 0) >= 3;
+  const speed = sending ? (remote ? remote.rate : file.size / v.duration) * 8 / 1e6 : 0;
+  $('net').textContent = !sending || !(speed > 0) ? ''
+    : (remote ? friend.name || 'Movie from your friend' : `Sending ${sentRate.toFixed(1)} Mbps`) + ` · needs ${speed.toFixed(1)} Mbps`
+      + (left >= 0 ? ` · ${left >= 1e5 ? 'loaded to the end' : clock(left) + ' loaded ahead'}` : '');
+  warn('slow', sending && slow ? `The connection is slower than this movie needs (${speed.toFixed(1)} Mbps). Make a smaller copy with the converter, or wait for more to load.` : '');
+  $('loading').hidden = !(S.wait && going());
+  $('loading').textContent = remote ? 'Loading…' : 'Loading for your friend…';
+  $('play').textContent = going() ? 'Pause' : 'Play';
+  if (!dragging) $('seek').value = v.currentTime;
+  $('time').textContent = `${clock(dragging ? $('seek').value : v.currentTime)} / ${clock(v.duration)}`;
+}
+
+let url;
+// Adding movies only fills the list; nothing that is playing gets interrupted.
+function addFiles(list) {
+  for (const f of list) if (!files.some(x => x.name === f.name && x.size === f.size)) files.push(f);
+  if (!file) {
+    const f = findWanted() || (remote ? null : files[0]);
+    if (f) load(f);
+  } else if (wanted && file.name !== wanted.name && findWanted()) load(findWanted());
+  $('picked').textContent = files.length > 1 ? `${files.length} movies chosen. First: ${files[0].name}` : files[0]?.name || '';
+  renderList(); checkFiles();
+}
+function pickMovie(f) {
+  if (f === file) return;
+  wanted = null;
+  load(f);
+  change(false, 0);
+  sendPick();
+}
+function renderList() {
+  $('listPanel').hidden = !files.length;
+  $('list').replaceChildren(...files.map(f => {
+    const b = document.createElement('button');
+    b.textContent = f.name;
+    b.setAttribute('aria-current', f === file);
+    b.onclick = () => pickMovie(f);
+    return b;
+  }));
+}
+function load(f) {
+  ourPause = false;
+  closeRemote();
+  file = f; queue = [];
+  tag = crypto.getRandomValues(new Uint32Array(1))[0];
+  if (url) URL.revokeObjectURL(url);
+  warn('file', ''); warn('sound', '');
+  playedFrom = 0;
+  v.src = url = URL.createObjectURL(f);
+  renderList(); checkFiles();
+}
+$('pick').onchange = e => addFiles(e.target.files);
+$('repick').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+
+let wake;
+async function keepAwake() {
+  try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && mic) keepAwake(); });
+
+$('enter').onclick = async () => {
+  if (!window.Peer) { $('joinError').textContent = 'The page did not load fully. Check your internet and reload.'; return; }
+  $('enter').disabled = true;
+  try { mic = await openMic(); }
+  catch {
+    $('joinError').textContent = 'The microphone is blocked. Allow it for this page in Chrome, then tap Join again.';
+    $('enter').disabled = false;
+    return;
+  }
+  $('join').hidden = true; $('room').hidden = false;
+  keepAwake(); connect();
+};
+
+$('play').onclick = () => change(!going(), v.ended && !going() ? 0 : S.wait ? S.pos : v.currentTime);
+$('back').onclick = () => change(going(), target() - 10);
+$('fwd').onclick = () => change(going(), target() + 10);
+$('seek').oninput = () => { dragging = true; render(); };
+$('seek').onchange = () => { dragging = false; change(going(), +$('seek').value); };
+$('resume').onclick = follow;
+$('voiceVol').oninput = () => { $('voice').volume = $('voiceVol').value; };
+v.volume = 0.7;
+$('mute').onclick = () => {
+  const muted = $('mute').getAttribute('aria-pressed') !== 'true';
+  mic.getAudioTracks()[0].enabled = !muted;
+  $('mute').setAttribute('aria-pressed', muted);
+  $('mute').textContent = muted ? 'Unmute me' : 'Mute me';
+};
+$('invite').onclick = async () => {
+  try {
+    if (navigator.share) await navigator.share({ title: 'Watch Together', url: location.href });
+    else { await navigator.clipboard.writeText(location.href); $('invite').textContent = 'Link copied'; }
+  } catch (e) { if (e.name !== 'AbortError') prompt('Send this link to your friend:', location.href); }
+};
+$('full').onclick = async () => {
+  if (document.fullscreenElement) return document.exitFullscreen();
+  try { await $('stage').requestFullscreen(); await screen.orientation.lock('landscape'); } catch {}
+};
+
+let quiet;
+function showControls() {
+  $('stage').classList.remove('quiet');
+  clearTimeout(quiet);
+  quiet = setTimeout(() => { if (S.playing && !v.paused) $('stage').classList.add('quiet'); }, 3500);
+}
+for (const e of ['pointerdown', 'pointermove', 'focusin']) $('stage').addEventListener(e, showControls);
+v.addEventListener('playing', showControls);
+</script>
+</body>
+</html>
