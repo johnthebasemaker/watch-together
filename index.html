@@ -167,6 +167,8 @@ addEventListener('hashchange', () => location.reload());
 // ---------- Shared playback state: both players follow S; the highest rev wins ----------
 // wait: play was pressed, and the streaming side will start both phones once enough is loaded.
 let S = { rev: 0, playing: false, wait: false, pos: 0, at: 0, mine: true };
+let synced = false;   // has this page shared a position with the friend since it loaded?
+let away = false;     // paused because the friend dropped out: carry on when they are back
 let offset = 0;       // friend's clock minus mine, in ms
 let samples = [];     // recent [round trip, offset] pairs
 const startedAt = () => S.mine ? S.at : S.at - offset;
@@ -175,8 +177,33 @@ const target = () => S.pos + (S.playing ? Math.max(0, Date.now() - startedAt()) 
 const streaming = () => live && !!link?.open && !!file !== !!friend?.stream; // exactly one side has the movie file
 const going = () => S.playing || (S.wait && (!!remote || streaming()));
 
+// A player that has just loaded, or failed, sits at 0: only trust its position when it is near the shared one.
+const here = () => v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - target()) < 5 ? v.currentTime : target();
+
+// The place in each movie is remembered on this device, so a reload does not start it again.
+const placeKey = f => `place:${f.name}:${f.size}`;
+const savedPlace = f => { try { return +localStorage[placeKey(f)] || 0; } catch { return 0; } };
+function savePlace() {
+  if (!file || !(v.duration > 0)) return;
+  const t = target();
+  try { localStorage[placeKey(file)] = t > v.duration - 30 ? 0 : t; } catch {}
+}
+setInterval(savePlace, 3000);
+
+// The friend dropped out: stop where we last were together.
+const quiet = () => !!link && lastSeen > 0 && Date.now() - lastSeen > 4000;
+function lose() {
+  if (away || !going()) return;
+  const pos = S.pos + (S.playing ? Math.max(0, lastSeen - startedAt()) / 1000 : 0);
+  S = { rev: S.rev, playing: false, wait: false, pos, at: Date.now(), mine: true };
+  away = true; lastSeek = 0;
+  follow();
+}
+const bothReady = () => !!link?.open && lastSeen > 0 && !quiet() && v.readyState >= 1 && (streaming() || (!!file && !!friend?.stream));
+
 function change(play, pos, ready = false) {
-  pos = Math.max(0, Math.min(pos, v.duration || friend?.duration || 0));
+  away = false;
+  pos = Math.max(0, Math.min(pos, v.duration || Infinity));
   const wait = play && !ready && (!!remote || streaming()), playing = play && !wait;
   // Starting slightly in the future lets both phones begin at the same moment.
   S = { rev: S.rev + 1, playing, wait, pos, at: Date.now() + (playing ? 300 : 0), mine: true };
@@ -203,9 +230,7 @@ function watchLoading() {
     stuckAt ||= Date.now();
     if (Date.now() - stuckAt > 800) {
       if (v.readyState >= 1 && v.currentTime > 0) { need = 10; stalls++; }
-      // A player that has just loaded still sits at 0: only trust its position when it is near the shared one.
-      const near = v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - target()) < 5;
-      change(true, near ? v.currentTime : target());
+      change(true, here());
     }
   } else stuckAt = 0;
 }
@@ -254,7 +279,7 @@ v.addEventListener('loadedmetadata', () => {
 // A pause we did not ask for (phone call, screen off, headphones unplugged) pauses both phones.
 v.addEventListener('pause', () => {
   if (ourPause) { ourPause = false; return; }
-  if (S.playing && !v.ended && v.readyState > 0) change(false, v.currentTime);
+  if (S.playing && !v.ended && v.readyState > 0) change(false, here());
 });
 v.addEventListener('ended', () => { if (S.playing) change(false, v.duration); });
 let retries = 0;
@@ -285,6 +310,7 @@ function retry(ms) {
 
 function connect() {
   clearTimeout(timer);
+  if (link && lastSeen) lose();
   const old = peer;
   peer = link = call = null;
   pipes.clear();
@@ -299,6 +325,11 @@ function connect() {
   p.on('open', () => { if (p === peer) { isHost = true; render(); } });
   p.on('connection', c => {
     if (p === peer && link && c.peer === link.peer && c.label === 'movie') return usePipe(c);
+    if (p === peer && quiet()) { // the friend is back before we noticed the old connection was dead
+      const old = link;
+      link = null; pipes.clear(); lose();
+      call?.close(); old.close();
+    }
     if (p !== peer || link) { c.on('open', () => c.close()); return; } // two people only
     use(c);
   });
@@ -323,8 +354,6 @@ function joinAsGuest() {
     c.on('open', () => { 
       if (c !== link) return;
       hear(p.call(c.peer, mic));
-      // Three lanes: on a long or patchy route one lost packet then slows only a third of the movie.
-      for (let i = 0; i < 3; i++) usePipe(p.connect(c.peer, { label: 'movie', serialization: 'raw', reliable: true }));
     });
   });
   p.on('disconnected', () => { if (p === peer && !link) retry(2000); });
@@ -342,7 +371,7 @@ function use(c) {
     if (!invited && file) sendPick();
   });
   c.on('data', m => { if (c === link) receive(m); });
-  c.on('close', () => { if (c === link) { busy = !lastSeen; retry(busy ? 3000 : 500); render(); } });
+  c.on('close', () => { if (c === link) { busy = !lastSeen; if (lastSeen) lose(); retry(busy ? 3000 : 500); render(); } });
 }
 
 function hear(c) {
@@ -361,7 +390,7 @@ function hear(c) {
 
 const send = m => { if (link?.open) link.send(m); };
 const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(ahead(), 1e6) : -1, stalls, received });
-const sendState = () => send({ type: 'state', rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt() });
+const sendState = () => send({ type: 'state', rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt(), seen: synced });
 const sendInfo = () => send({ type: 'info', duration: v.duration || 0, live: invited ? null : live, name: file?.name || '', stream: file && v.duration
   ? { tag, size: file.size, type: file.type, id: `${file.size}-${file.lastModified}` } : null });
 
@@ -399,11 +428,19 @@ function receive(m) {
     const x = m.stream, good = x && num(x.tag) && num(x.size) && x.size > 0 && typeof x.id === 'string' && m.duration > 0;
     friend = { duration: m.duration, name: String(m.name || '').slice(0, 200), stream: good ? x : null };
     if (invited && typeof m.live === 'boolean') live = m.live; // the person who started the room decides
+    // Three lanes: on a long or patchy route one lost packet then slows only a third of the movie.
+    if (live && !isHost && !pipes.size)
+      for (let i = 0; i < 3; i++) usePipe(peer.connect(link.peer, { label: 'movie', serialization: 'raw', reliable: true }));
     if (live && good && !file) openRemote(x, m.duration);
     checkFiles(); render();
   }
-  if (m.type === 'state' && num(m.rev) && num(m.pos) && num(m.at) && typeof m.playing === 'boolean'
-      && (m.rev > S.rev || (m.rev === S.rev && !isHost))) {
+  if (m.type === 'state' && num(m.rev) && num(m.pos) && num(m.at) && typeof m.playing === 'boolean') {
+    // Someone who just (re)loaded follows the one who was already watching, whatever they tapped meanwhile.
+    const theirs = m.seen !== false;
+    const follows = synced !== theirs ? theirs : m.rev > S.rev || (m.rev === S.rev && !isHost);
+    synced = true;
+    if (!follows) return;
+    away = away && !m.playing && m.rev === S.rev;
     S = { rev: m.rev, playing: m.playing, wait: m.wait === true && !m.playing, pos: Math.max(0, m.pos), at: m.at, mine: false };
     lastSeek = 0;
     follow();
@@ -411,10 +448,12 @@ function receive(m) {
 }
 
 setInterval(() => {
+  if (quiet()) lose();
+  else if (away && bothReady()) change(true, S.pos);
   if (!link?.open) return;
   if (lastSeen && Date.now() - lastSeen > 10000) connect(); else ping();
 }, 500);
-addEventListener('pagehide', () => peer?.destroy());
+addEventListener('pagehide', () => { savePlace(); peer?.destroy(); });
 
 // ---------- Sending the movie: raw pieces of the original file, so nothing is re-compressed ----------
 const BLOCK = 256 * 1024, PIECE = 32 * 1024, HEAD = 12; // each piece starts with: movie tag, block number, position in block
@@ -613,17 +652,27 @@ async function openMic() {
   const clean = !$('raw').checked;
   const next = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: clean, noiseSuppression: true, autoGainControl: true } });
-  next.getAudioTracks()[0].enabled = $('mute').getAttribute('aria-pressed') !== 'true';
+  const track = next.getAudioTracks()[0];
+  track.enabled = $('mute').getAttribute('aria-pressed') !== 'true';
+  track.onended = renewMic; // headphones unplugged, or another app took the microphone
   return next;
 }
-$('raw').onchange = async () => {
+let renewing = false;
+async function renewMic() {
+  if (renewing) return;
+  renewing = true;
   mic.getTracks().forEach(t => t.stop());
-  try {
-    mic = await openMic();
-    await call?.peerConnection?.getSenders().find(s => s.track?.kind === 'audio')?.replaceTrack(mic.getAudioTracks()[0]);
-    warn('mic', '');
-  } catch { warn('mic', 'The microphone stopped. Reload the page to turn it back on.'); }
-};
+  for (;;) {
+    try {
+      mic = await openMic();
+      await call?.peerConnection?.getSenders().find(s => s.track?.kind === 'audio')?.replaceTrack(mic.getAudioTracks()[0]);
+      break;
+    } catch { warn('mic', 'The microphone stopped. Turning it back on…'); await sleep(2000); }
+  }
+  warn('mic', '');
+  renewing = false;
+}
+$('raw').onchange = renewMic;
 
 // ---------- Screen ----------
 const warnings = {};
@@ -648,7 +697,9 @@ const clock = s => {
 };
 let dragging = false;
 function render() {
-  const text = link?.open && lastSeen
+  const text = away && !(link?.open && lastSeen && !quiet())
+    ? `Connection lost. Paused at ${clock(S.pos)}. It carries on by itself when your friend is back.`
+    : link?.open && lastSeen
     ? (file && friend?.stream ? (sameFile() ? 'Connected. You both have the same movie file.' : 'Connected. You can talk and watch.')
       : live && (file || friend?.stream) ? 'Connected. You can talk and watch.'
       : file ? 'Connected. Your friend has not chosen a movie yet.'
@@ -686,7 +737,7 @@ function pickMovie(f) {
   if (f === file) return;
   wanted = null;
   load(f);
-  change(false, 0);
+  change(false, savedPlace(f));
   sendPick();
 }
 function renderList() {
@@ -707,6 +758,8 @@ function load(f) {
   if (url) URL.revokeObjectURL(url);
   warn('file', ''); warn('sound', '');
   playedFrom = 0;
+  if (!synced && S.rev === 0) S.pos = savedPlace(f);
+  sessionStorage.movie = f.name; warn('again', '');
   v.src = url = URL.createObjectURL(f);
   renderList(); checkFiles();
 }
@@ -719,7 +772,8 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && mic) keepAwake(); });
 
-$('enter').onclick = async () => {
+$('enter').onclick = join;
+async function join() {
   if (!window.Peer) { $('joinError').textContent = 'The page did not load fully. Check your internet and reload.'; return; }
   $('enter').disabled = true;
   try { mic = await openMic(); }
@@ -728,11 +782,21 @@ $('enter').onclick = async () => {
     $('enter').disabled = false;
     return;
   }
+  sessionStorage.joined = room;
   $('join').hidden = true; $('room').hidden = false;
   keepAwake(); connect();
-};
+}
+// Reloaded in the middle of a movie: go straight back in with the microphone on.
+if (sessionStorage.joined === room) navigator.permissions?.query({ name: 'microphone' }).then(async p => {
+  if (p.state !== 'granted') return;
+  if (!window.Peer) return; // the library was cut off: the page is about to load again
+  await join();
+  if (!file && sessionStorage.movie) warn('again', `Tap Add movies and choose ${sessionStorage.movie} to carry on where you were.`);
+}).catch(() => {});
+// After a reload Chrome may hold sound back until the first tap.
+addEventListener('pointerdown', () => { ears?.resume(); if ($('voice').srcObject && $('voice').paused) $('voice').play().catch(() => {}); });
 
-$('play').onclick = () => change(!going(), v.ended && !going() ? 0 : S.wait ? S.pos : v.currentTime);
+$('play').onclick = () => change(!going(), v.ended && !going() ? 0 : S.wait ? S.pos : here());
 $('back').onclick = () => change(going(), target() - 10);
 $('fwd').onclick = () => change(going(), target() + 10);
 $('seek').oninput = () => { dragging = true; render(); };
@@ -743,9 +807,14 @@ v.volume = 0.7;
 $('mute').onclick = () => {
   const muted = $('mute').getAttribute('aria-pressed') !== 'true';
   mic.getAudioTracks()[0].enabled = !muted;
+  showMuted(muted);
+};
+function showMuted(muted) {
+  sessionStorage.muted = muted;
   $('mute').setAttribute('aria-pressed', muted);
   $('mute').textContent = muted ? 'Unmute me' : 'Mute me';
-};
+}
+showMuted(sessionStorage.muted === 'true'); // a reload must not switch a muted microphone back on
 $('invite').onclick = async () => {
   try {
     if (navigator.share) await navigator.share({ title: 'Watch Together', url: location.href });
@@ -757,11 +826,11 @@ $('full').onclick = async () => {
   try { await $('stage').requestFullscreen(); await screen.orientation.lock('landscape'); } catch {}
 };
 
-let quiet;
+let hideTimer;
 function showControls() {
   $('stage').classList.remove('quiet');
-  clearTimeout(quiet);
-  quiet = setTimeout(() => { if (S.playing && !v.paused) $('stage').classList.add('quiet'); }, 3500);
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => { if (S.playing && !v.paused) $('stage').classList.add('quiet'); }, 3500);
 }
 for (const e of ['pointerdown', 'pointermove', 'focusin']) $('stage').addEventListener(e, showControls);
 v.addEventListener('playing', showControls);
