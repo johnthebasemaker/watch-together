@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Watch Together</title>
-<script src="peerjs.min.js"></script>
+<!-- On a patchy network this file can be cut off: load the page again rather than leave it unable to connect. -->
+<script src="peerjs.min.js" onerror="setTimeout(() => location.reload(), 700)"></script>
 <style>
   :root { color-scheme: dark; --bg:#101214; --panel:#1b1f23; --line:#39414a; --text:#f1f3f5; --dim:#aab3bd; --go:#ffc247; }
   * { box-sizing: border-box; }
@@ -489,7 +490,11 @@ let remote = null, blockAt = 0, stalls = 0, received = 0;
 const got = new Map(), asked = new Set(), waiting = new Map();
 
 const swReady = (async () => {
-  const reg = await navigator.serviceWorker.register('sw.js');
+  let reg;
+  for (let i = 0; !reg; i++) {
+    try { reg = await navigator.serviceWorker.register('sw.js'); }
+    catch (e) { if (i === 5) throw e; await sleep(1000); }
+  }
   await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) {
     const on = new Promise(r => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
