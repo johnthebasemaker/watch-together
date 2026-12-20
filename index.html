@@ -7,136 +7,353 @@
 <title>Watch Together</title>
 <!-- On a patchy network this file can be cut off: load the page again rather than leave it unable to connect. -->
 <script src="peerjs.min.js" onerror="setTimeout(() => location.reload(), 700)"></script>
+<meta name="theme-color" content="#0b0b12">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Ccircle cx='11' cy='17' r='11' fill='%23ff8f61'/%3E%3Ccircle cx='23' cy='17' r='11' fill='%237cc9ff'/%3E%3Cpath d='M17 7.8a11 11 0 0 1 0 18.4 11 11 0 0 1 0-18.4Z' fill='%23fff'/%3E%3C/svg%3E">
 <style>
-  :root { color-scheme: dark; --bg:#101214; --panel:#1b1f23; --line:#39414a; --text:#f1f3f5; --dim:#aab3bd; --go:#ffc247; }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.45 system-ui, sans-serif; }
-  main { max-width:960px; margin:0 auto; padding:16px; }
-  h1 { font-size:26px; margin:8px 0 20px; }
-  h2 { font-size:18px; margin:0 0 8px; }
-  section, .panel { background:var(--panel); border-radius:12px; padding:16px; margin-bottom:12px; }
-  p { margin:0 0 10px; color:var(--dim); }
-  button, .file { min-height:48px; padding:0 18px; border:1px solid var(--line); border-radius:10px; background:#262c32;
-    color:var(--text); font:inherit; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
-  button:disabled { opacity:.45; cursor:default; }
-  .go { background:var(--go); border-color:var(--go); color:#1a1300; font-weight:650; width:100%; }
-  :focus-visible, .file:focus-within { outline:3px solid #7cc4ff; outline-offset:2px; }
+  :root { color-scheme:dark; --ground:#0b0b12; --panel:#14141e; --raise:#222230; --raise2:#2d2d3e; --line:#353548; --text:#f5f4f8; --dim:#b1b0c1;
+    --you:#ff8f61; --friend:#7cc9ff; --bad:#ffb3a0; --friendSeat:#23243a; accent-color:var(--you); }
+  body.there { --friendSeat:var(--friend); }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  ::selection { background:var(--you); color:#1d0a02; }
+  html { background:var(--ground); scrollbar-color:var(--line) transparent; }
+  body { margin:0; color:var(--text); font:16px/1.45 system-ui, sans-serif; caret-color:var(--you); -webkit-tap-highlight-color:transparent; }
+  h1, h2, p { margin:0; }
+  h1 { font-size:34px; line-height:1.08; letter-spacing:-.025em; font-weight:750; text-wrap:balance; }
+  h2 { font-size:17px; line-height:1.3; font-weight:650; }
+  p { color:var(--dim); }
+  svg.i { width:24px; height:24px; fill:currentColor; flex:none; }
+  .vh { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .bad { color:var(--bad); }
+  .bad:empty { display:none; }
+
+  button, .file { position:relative; min-height:48px; padding:0 18px; border:0; border-radius:10px; background:var(--raise); color:var(--text); font:inherit; font-weight:600;
+    display:inline-flex; align-items:center; justify-content:center; gap:10px; cursor:pointer; transition:background-color .15s, transform .15s cubic-bezier(.2,.8,.2,1); }
+  button:hover, .file:hover { background:var(--raise2); }
+  button:active, .file:active { transform:scale(.97); }
+  button:disabled { opacity:.4; cursor:default; transform:none; }
+  .go, .go:hover { background:#fff; color:#0b0b12; }
+  .go:hover { background:#dfdee8; }
+  :focus-visible, .file:focus-within:has(:focus-visible), .choice:has(:focus-visible) { outline:3px solid var(--friend); outline-offset:3px; }
   .file input { position:absolute; opacity:0; width:1px; height:1px; }
-  #stage { position:relative; background:#000; border-radius:12px; overflow:hidden; margin-bottom:12px; }
-  #v { display:block; width:100%; aspect-ratio:16/9; background:#000; }
-  #stage:fullscreen { border-radius:0; }
-  #stage:fullscreen #v { width:100%; height:100%; aspect-ratio:auto; }
-  #controls { position:absolute; inset:auto 0 0; padding:28px 12px 12px; background:linear-gradient(transparent, #000c); transition:opacity .2s; }
-  #topbar { position:absolute; inset:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 12px 28px; background:linear-gradient(#000c, transparent); transition:opacity .2s; }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:44px; margin:0; background:none; cursor:pointer; --p:0%; --b:0%; }
+  input[type=range]::-webkit-slider-runnable-track { height:5px; border-radius:3px; background:linear-gradient(90deg, var(--tint,#fff) var(--p), #ffffff80 var(--p) var(--b), #ffffff38 max(var(--p), var(--b))); transition:height .15s; }
+  input[type=range]::-moz-range-track { height:5px; border-radius:3px; background:linear-gradient(90deg, var(--tint,#fff) var(--p), #ffffff80 var(--p) var(--b), #ffffff38 max(var(--p), var(--b))); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; margin-top:-5.5px; border-radius:50%; background:var(--tint,#fff); box-shadow:0 1px 4px #0008; transition:transform .15s; }
+  input[type=range]::-moz-range-thumb { width:16px; height:16px; border:0; border-radius:50%; background:var(--tint,#fff); }
+  input[type=range]:hover::-webkit-slider-thumb { transform:scale(1.25); }
+  input[type=range]:disabled { opacity:.4; cursor:default; }
+
+  /* ---------- Lobby ---------- */
+  #join { display:grid; grid-template-rows:auto 1fr; min-height:100vh; min-height:100dvh; }
+  #scene { overflow:visible; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:-.01em; color:var(--text); }
+  .brand svg { width:34px; height:22px; }
+  .scene { display:block; width:100%; height:100%; }
+  .view { position:relative; overflow:hidden; display:flex; flex-direction:column; }
+  .view .scene { height:clamp(170px, 26dvh, 260px); }
+  .view .brand { order:-1; padding:max(14px, env(safe-area-inset-top)) 20px 12px; }
+  #onScreen { opacity:0; transition:opacity .9s cubic-bezier(.2,.8,.2,1); }
+  #onScreen.lit { opacity:1; }
+  .lobby { display:flex; flex-direction:column; gap:26px; padding:8px 20px max(28px, env(safe-area-inset-bottom)); max-width:560px; width:100%; margin:0 auto; }
+  .lobby header p { margin-top:10px; font-size:17px; }
+  .lobby section > h2 { margin-bottom:10px; }
+  .joinrow { display:flex; gap:8px; }
+  #code { flex:1; min-width:0; min-height:48px; padding:0 16px; border:1px solid #6b6a82; border-radius:10px; background:var(--panel); color:var(--text); font:inherit; letter-spacing:.04em; }
+  #code::placeholder { color:#9796a8; }
+  #codeError, #joinError { margin-top:10px; }
+  .pick { width:100%; min-height:64px; border:1.5px dashed #6b6a82; background:none; }
+  .pick:hover { border-color:var(--text); background:var(--panel); }
+  #pickText { margin-top:10px; font-size:15px; }
+  #picked { margin-top:10px; color:var(--text); font-weight:600; overflow-wrap:anywhere; }
+  #picked:empty { display:none; }
+  .choices { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .choice { position:relative; padding:14px; border-radius:10px; background:var(--panel); box-shadow:inset 0 0 0 1px var(--line); cursor:pointer; font-size:15px; line-height:1.35; color:var(--dim); transition:background-color .15s; }
+  .choice b { display:block; margin-bottom:3px; color:var(--text); font-size:16px; font-weight:650; }
+  .choice input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+  .choice:has(:checked) { background:var(--raise); box-shadow:inset 0 0 0 2px var(--text); }
+  #enter { width:100%; min-height:58px; font-size:18px; }
+  .tip { display:flex; gap:12px; margin-top:14px; font-size:15px; }
+
+  /* ---------- Room: the picture ---------- */
+  #stage { position:sticky; top:0; z-index:2; background:#000; overflow:hidden; aspect-ratio:16/9; width:100%; user-select:none; -webkit-user-select:none; }
+  #v { display:block; width:100%; height:100%; background:#000; }
+  #stage.quiet { cursor:none; }
+  #empty { position:absolute; inset:0; overflow:hidden; background:var(--ground); container-type:size; }
+  #empty > div { position:absolute; top:50%; left:50%; translate:-50% -50%; width:max(100cqw, 177.8cqh); aspect-ratio:16/9; }
+  #empty p { position:absolute; top:15.5%; left:28.2%; width:43.6%; height:43.6%; padding:0 8%; display:grid; place-items:center; text-align:center; text-wrap:balance; color:#1d1a38; font-weight:650; line-height:1.25; font-size:clamp(15px, 2cqw, 28px); }
+  #stage:has(#empty:not([hidden])) .bottom { display:none; }
+  #stage:has(#empty:not([hidden])) #controls { background:none; }
+  #controls { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:space-between; transition:opacity .25s;
+    background:linear-gradient(#000c, #0007 35%, #0007 60%, #000c); padding:max(4px, env(safe-area-inset-top)) 0 0; }
   #stage.quiet .over:not(:has(:focus-visible)) { opacity:0; pointer-events:none; }
   #stage.waking .over { pointer-events:none; }
-  #note { position:absolute; inset:70px 12px auto; margin:0 auto; width:fit-content; max-width:calc(100% - 24px); padding:8px 16px; border-radius:10px; background:#000c; color:var(--text); text-align:center; pointer-events:none; }
-  #reopen { position:absolute; z-index:1; inset:0; margin:auto; width:min(320px, calc(100% - 32px)); height:64px; }
-  #controls .row { display:flex; gap:8px; align-items:center; }
-  .over button { padding:0 12px; background:#262c32d9; }
-  #time { margin-left:auto; font-variant-numeric:tabular-nums; font-size:15px; }
-  #resume { position:absolute; z-index:1; inset:0; margin:auto; width:220px; height:64px; }
-  #loading { position:absolute; inset:0 0 70px; margin:auto; width:max-content; height:max-content; padding:8px 16px; border-radius:10px; background:#000c; color:var(--text); }
-  input[type=range] { width:100%; height:36px; accent-color:var(--go); margin:0; }
-  label.slider { display:block; margin-bottom:6px; }
-  label.check { display:flex; gap:10px; align-items:flex-start; min-height:44px; }
-  label.check input { width:22px; height:22px; flex:none; accent-color:var(--go); }
-  #code { flex:1 1 160px; min-width:0; min-height:48px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--text); font:inherit; }
-  #list button { width:100%; justify-content:flex-start; text-align:left; padding:10px 14px; margin-top:8px; overflow-wrap:anywhere; }
-  #list button[aria-current=true] { border-color:var(--go); }
-  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
-  #status { color:var(--text); margin:0; }
-  #warn { color:#ffb4a2; margin:10px 0 0; }
-  #stage:fullscreen #topbar { padding:max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 28px max(12px, env(safe-area-inset-left)); }
-  #stage:fullscreen #controls { padding:28px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  #topbar { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:8px 6px 0 14px; }
+  #topbar > div:first-child { min-width:0; padding-top:5px; }
+  #title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-weight:650; }
+  #live { display:flex; align-items:center; gap:7px; font-size:14px; color:#e2e1ea; }
+  #live::before { content:''; width:8px; height:8px; border-radius:50%; flex:none; background:#8f8ea1; }
+  body.there #live::before { background:var(--friend); }
+  .ctl { min-width:48px; padding:0 12px; border-radius:24px; background:none; }
+  .ctl:hover { background:#ffffff2b; }
+  .ctl .on, .ctl[data-on] .off { display:none; }
+  .ctl[data-on] .on { display:block; }
+  #mute2[data-on] { color:#0b0b12; background:var(--text); }
+  .transport { position:absolute; inset:16px 0 0; margin:auto; width:max-content; height:max-content; display:flex; align-items:center; gap:clamp(20px, 9vw, 64px); }
+  .transport button { width:52px; height:52px; padding:0; border-radius:50%; }
+  .transport svg { width:34px; height:34px; }
+  #play { width:60px; height:60px; }
+  #play svg { width:44px; height:44px; }
+  .bottom { padding:0 6px max(2px, env(safe-area-inset-bottom)) 14px; }
+  #seek { --tint:var(--you); display:block; width:calc(100% - 8px); height:28px; }
+  .row { display:flex; align-items:center; }
+  #time { margin-right:auto; font-size:14px; font-variant-numeric:tabular-nums; }
+  #soundPop { position:absolute; right:max(10px, env(safe-area-inset-right)); bottom:calc(56px + env(safe-area-inset-bottom)); width:min(290px, calc(100% - 20px)); padding:8px 16px 4px; border-radius:12px; background:#1b1b27f7; box-shadow:0 10px 30px #000a; }
+  #soundPop label { display:grid; grid-template-columns:104px 1fr; align-items:center; font-size:15px; }
+  #voiceVol { --tint:var(--friend); }
+  #note, #loading { position:absolute; left:0; right:0; margin:0 auto; width:fit-content; max-width:calc(100% - 24px); border-radius:20px; background:#1b1b27f2; color:var(--text); font-weight:600; font-size:15px; text-align:center; pointer-events:none; }
+  #note, #loading { top:52px; }
+  #note { padding:5px 14px; animation:drop .3s cubic-bezier(.2,.9,.2,1); }
+  #loading { padding:5px 16px 5px 40px; }
+  #note:not([hidden]) + #loading { display:none; }
+  #loading::before { content:''; position:absolute; left:15px; top:50%; width:16px; height:16px; margin-top:-8px; border-radius:50%; border:2.5px solid #ffffff40; border-top-color:#fff; box-sizing:border-box; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(1turn); } }
+  @keyframes drop { from { transform:translateY(-10px); clip-path:inset(0 0 100% 0 round 20px); } to { clip-path:inset(0 round 20px); } }
+  #resume, #reopen { position:absolute; z-index:1; inset:0; margin:auto; width:min(290px, calc(100% - 32px)); height:60px; font-size:18px; box-shadow:0 10px 30px #000a; }
+  #panelBtn { display:none; }
+  #stage:fullscreen { aspect-ratio:auto; }
+  #stage:fullscreen #topbar, #stage:fullscreen .bottom { padding-left:max(18px, env(safe-area-inset-left)); padding-right:max(12px, env(safe-area-inset-right)); }
+
+  /* ---------- Room: the panel ---------- */
+  #side { padding:18px 16px max(32px, env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:26px; max-width:680px; margin:0 auto; }
+  .people { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
+  .person { --c:var(--you); display:flex; align-items:center; gap:11px; min-width:0; }
+  #friendTile { --c:var(--friendSeat); }
+  .face { width:46px; height:46px; border-radius:50%; flex:none; display:grid; place-items:center; background:var(--c); color:#0b0b12; transition:background-color .4s, box-shadow .12s; }
+  #friendTile .face { color:#8f8ea8; }
+  body.there #friendTile .face { color:#0b0b12; }
+  .person.talking .face { box-shadow:0 0 0 3px var(--ground), 0 0 0 6px var(--c); }
+  .person b { display:block; line-height:1.25; font-weight:650; }
+  .person span { display:block; font-size:14px; line-height:1.3; color:var(--dim); }
+  #status { color:var(--text); }
+  #net { margin-top:4px; font-size:14px; font-variant-numeric:tabular-nums; }
+  #net:empty { display:none; }
+  #warn { margin-top:12px; padding:12px 14px; border-radius:10px; background:#3a1d1b; color:#ffd3c8; }
+  .codebar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:16px 0 10px; padding:10px 10px 10px 16px; border-radius:12px; background:var(--panel); }
+  .codebar p { font-size:14px; line-height:1.2; }
+  #roomCode { display:block; color:var(--text); font-size:22px; font-weight:700; letter-spacing:.03em; user-select:all; -webkit-user-select:all; white-space:nowrap; }
+  .actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .actions > * { padding:0 10px; }
+  .actions svg .on, #mute .on, #mute[data-on] .off { display:none; }
+  #mute[data-on] .on { display:block; }
+  #mute[data-on] { background:var(--text); color:#0b0b12; }
+  #list { display:grid; grid-template-columns:minmax(0, 1fr); gap:4px; margin:10px -8px 0; }
+  #list button { justify-content:flex-start; gap:14px; padding:8px; text-align:left; background:none; font-weight:400; }
+  #list button:hover { background:var(--panel); }
+  #list button[aria-current=true] { background:var(--raise); }
+  .frame { position:relative; width:118px; aspect-ratio:16/9; flex:none; border-radius:6px; overflow:hidden; background:linear-gradient(160deg, #34344a, #1b1b28); display:grid; place-items:center; color:#8f8ea8; }
+  .frame img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .frame i { position:absolute; inset:auto 0 0; height:4px; background:#ffffff4d; }
+  .frame i::after { content:''; display:block; height:100%; width:var(--w); background:var(--you); }
+  .name { min-width:0; }
+  .name b { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; line-height:1.3; font-weight:600; }
+  .name small { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; color:var(--dim); }
+  .switch { display:flex; gap:14px; align-items:flex-start; justify-content:space-between; padding:10px 0; cursor:pointer; }
+  .switch small { display:block; font-size:14px; color:var(--dim); }
+  .switch input { -webkit-appearance:none; appearance:none; flex:none; width:46px; height:28px; margin:0; border-radius:14px; background:#55546a; cursor:pointer; transition:background-color .15s; }
+  .switch input::before { content:''; display:block; width:22px; height:22px; margin:3px; border-radius:50%; background:#fff; transition:transform .2s cubic-bezier(.2,.8,.2,1); }
+  .switch input:checked { background:var(--you); }
+  .switch input:checked::before { transform:translateX(18px); }
+
+  @media (max-width:600px) and (orientation:portrait) { #mute2 { padding:0; } #stage:has(#note:not([hidden])) #live { visibility:hidden; } #mute2 span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); } }
+  @media (max-width:380px) { .choices { grid-template-columns:1fr; } }
+
   /* A phone held sideways: the picture and its controls fill the screen, the rest is below. */
   @media (orientation:landscape) and (max-height:500px) {
-    main:has(#room:not([hidden])) { padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left); max-width:none; }
-    main:has(#room:not([hidden])) h1 { display:none; }
-    #stage { height:100vh; height:100dvh; border-radius:0; }
-    #v { height:100%; aspect-ratio:auto; }
+    #stage { position:relative; height:100vh; height:100dvh; aspect-ratio:auto; }
+    #topbar, .bottom { padding-left:max(18px, env(safe-area-inset-left)); padding-right:max(12px, env(safe-area-inset-right)); }
   }
+  /* Computers and large tablets: the picture fills the window, the panel sits beside it. */
+  @media (min-width:900px) and (min-height:501px) {
+    h1 { font-size:46px; }
+    #join { grid-template:1fr / minmax(440px, 5fr) 7fr; }
+    .view { order:2; height:100dvh; position:sticky; top:0; }
+    .view .scene { height:100%; }
+    .view .brand { display:none; }
+    .lobby { justify-content:center; padding:40px 48px; max-width:600px; margin:0 0 0 auto; }
+    #room { display:grid; grid-template-columns:minmax(0, 1fr) 372px; height:100vh; height:100dvh; overflow:hidden; }
+    #room.alone { grid-template-columns:minmax(0, 1fr); }
+    #room.alone #side { display:none; }
+    #stage { position:relative; height:100%; aspect-ratio:auto; }
+    #side { margin:0; padding:24px 22px; overflow-y:auto; scrollbar-width:thin; }
+    #controls { background:linear-gradient(#000b, #0000 22%, #0000 70%, #000d); }
+    #topbar { padding:18px 16px 0 26px; }
+    #title { font-size:21px; letter-spacing:-.01em; }
+    #note, #loading { top:84px; font-size:17px; }
+    #note { padding:10px 20px; }
+    #loading { padding:10px 20px 10px 46px; }
+    #room:not(.alone) #stage:not(:fullscreen) #mute2 { display:none; } /* the panel beside it has one */
+    .bottom, #stage:fullscreen .bottom { padding:0 16px 12px 26px; }
+    #seek { width:calc(100% - 10px); height:36px; }
+    .row { min-height:60px; }
+    .transport { position:static; inset:auto; margin:0 18px 0 -12px; gap:6px; }
+    .transport button, #play { width:56px; height:56px; }
+    .transport svg { width:32px; height:32px; }
+    #play svg { width:40px; height:40px; }
+    #time { font-size:16px; }
+    #soundPop { right:20px; bottom:80px; }
+    #panelBtn { display:inline-flex; }
+    #stage:fullscreen #panelBtn { display:none; }
+    #empty p { font-size:20px; }
+  }
+  @media (min-width:900px) and (min-height:501px) { .deskbrand { display:flex !important; } }
+  .deskbrand { display:none; }
+  @media (prefers-reduced-motion:reduce) { *, ::before, ::after { transition-duration:.01s !important; } #note { animation:none; } #loading::before { animation-duration:2.4s; } }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0b12"/><stop offset=".55" stop-color="#1a1a30"/><stop offset="1" stop-color="#0b0b12"/></linearGradient>
+    <radialGradient id="spill"><stop offset="0" stop-color="#b9b4ff" stop-opacity=".5"/><stop offset=".55" stop-color="#8d86e8" stop-opacity=".16"/><stop offset="1" stop-color="#8d86e8" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sheet" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff6e9"/><stop offset=".5" stop-color="#ddd6ff"/><stop offset="1" stop-color="#a9c9ff"/></linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".12" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#0b0b12" stop-opacity=".75"/></linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0b12" stop-opacity="0"/><stop offset="1" stop-color="#0b0b12"/></linearGradient>
+    <path id="seat" d="M6 120V30Q6 4 34 2Q50 0 66 2Q94 4 94 30V120Z"/>
+    <pattern id="far" width="62" height="74" patternUnits="userSpaceOnUse" x="38" y="520"><use href="#seat" transform="scale(.62)" fill="#2b2a4b"/><use href="#seat" transform="scale(.62)" fill="url(#shade)"/></pattern>
+    <pattern id="mid" width="88" height="106" patternUnits="userSpaceOnUse" x="104" y="574"><use href="#seat" transform="scale(.88)" fill="#23233f"/><use href="#seat" transform="scale(.88)" fill="url(#shade)"/></pattern>
+    <pattern id="near" width="132" height="160" patternUnits="userSpaceOnUse" x="104" y="650"><use href="#seat" transform="scale(1.32)" fill="#191a2d"/><use href="#seat" transform="scale(1.32)" fill="url(#shade)"/></pattern>
+  </defs>
+  <symbol id="scene" viewBox="0 0 1000 800" preserveAspectRatio="xMidYMax slice">
+    <rect x="-600" width="2200" height="800" fill="url(#wall)"/>
+    <ellipse cx="500" cy="300" rx="760" ry="430" fill="url(#spill)"/>
+    <rect x="190" y="124" width="620" height="349" rx="5" fill="url(#sheet)"/>
+    <rect x="-582" y="520" width="2232" height="74" fill="url(#far)"/>
+    <rect x="-600" y="574" width="2200" height="106" fill="url(#mid)"/>
+    <rect x="-652" y="650" width="2244" height="160" fill="url(#near)"/>
+    <g transform="translate(368 650) scale(1.32)"><use href="#seat" style="fill:var(--you)"/><use href="#seat" fill="url(#shade)"/></g>
+    <g transform="translate(500 650) scale(1.32)"><use href="#seat" style="fill:var(--friendSeat);transition:fill .8s"/><use href="#seat" fill="url(#shade)"/></g>
+    <rect x="-600" y="690" width="2200" height="110" fill="url(#floor)"/>
+  </symbol>
+  <symbol id="logo" viewBox="0 0 34 22"><circle cx="11" cy="11" r="11" style="fill:var(--you)"/><circle cx="23" cy="11" r="11" style="fill:var(--friend)"/><path d="M17 1.8a11 11 0 0 1 0 18.4 11 11 0 0 1 0-18.4Z" fill="#fff"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.3c0-1 1-1.5 1.8-1l11 7.7c.7.5.7 1.5 0 2l-11 7.7c-.8.5-1.8 0-1.8-1Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="3.5" width="4.5" height="17" rx="1.2"/><rect x="14" y="3.5" width="4.5" height="17" rx="1.2"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M12 4.5a8.3 8.3 0 1 1-8 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12.6 1.2v6.6L8 4.5Z"/><text x="12.2" y="16" font-size="7.6" font-weight="700" text-anchor="middle" font-family="system-ui, sans-serif">10</text></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M12 4.5a8.3 8.3 0 1 0 8 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M11.4 1.2v6.6L16 4.5Z"/><text x="11.8" y="16" font-size="7.6" font-weight="700" text-anchor="middle" font-family="system-ui, sans-serif">10</text></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-micoff" viewBox="0 0 24 24"><path d="M15.5 11.5V6A3.5 3.5 0 0 0 8.8 4.7ZM8.5 9.5V11a3.5 3.5 0 0 0 5.2 3.1Z"/><path d="M5 11.5a7 7 0 0 0 11.2 5.6M19 11.5a7 7 0 0 1-.6 2.8M12 18.5V22M3.5 3.5l17 17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9.5v5c0 .6.4 1 1 1h3.2l4.6 4c.6.5 1.5.1 1.5-.7V5.2c0-.8-.9-1.2-1.5-.7l-4.6 4H4c-.6 0-1 .4-1 1Z"/><path d="M16.5 8.8a4.5 4.5 0 0 1 0 6.4M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V5.5C4 4.7 4.7 4 5.5 4H9M15 4h3.5c.8 0 1.5.7 1.5 1.5V9M20 15v3.5c0 .8-.7 1.5-1.5 1.5H15M9 20H5.5c-.8 0-1.5-.7-1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 4v3.5C9 8.3 8.3 9 7.5 9H4M20 9h-3.5c-.8 0-1.5-.7-1.5-1.5V4M15 20v-3.5c0-.8.7-1.5 1.5-1.5H20M4 15h3.5c.8 0 1.5.7 1.5 1.5V20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="14.5" y="5" width="6" height="14" rx="1.5"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.3"/><path d="M3.8 20.5c.4-4.3 3.7-6.8 8.2-6.8s7.8 2.5 8.2 6.8Z"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 4.5v15M4.5 12h15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></symbol>
+  <symbol id="i-ears" viewBox="0 0 24 24"><path d="M4 15v-2.5a8 8 0 0 1 16 0V15" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="2.8" y="13.5" width="5" height="7.5" rx="2"/><rect x="16.2" y="13.5" width="5" height="7.5" rx="2"/></symbol>
+</svg>
 <main>
-  <h1>Watch Together</h1>
-
   <div id="join">
-    <section id="codeStep">
-      <h2>Got a room code?</h2>
-      <form id="codeForm" class="actions" style="margin:0">
-        <input id="code" aria-label="Room code" placeholder="abcd-efgh" maxlength="12" autocomplete="off" autocapitalize="none" spellcheck="false">
-        <button>Join room</button>
-      </form>
-      <p id="codeError" role="alert" style="margin:10px 0 0;color:#ffb4a2"></p>
-    </section>
-    <section id="modeStep">
-      <h2>Or start a room: who has the movies?</h2>
-      <label class="check"><input type="radio" name="mode" id="modeBoth" checked><span>We both have the files. Best quality, only your voices use the internet.</span></label>
-      <label class="check"><input type="radio" name="mode" id="modeLive"><span>Only I have them. Send them live from this device.</span></label>
-    </section>
-    <section id="guestStep" hidden>
-      <h2>Your friend invited you to a movie</h2>
-      <p id="guestText" style="margin:0"></p>
-    </section>
-    <section id="pickStep">
-      <h2>Choose movies</h2>
-      <p id="pickText"></p>
-      <label class="file"><span>Choose movies</span><input id="pick" type="file" multiple accept="video/*,.mkv"></label>
-      <p id="picked" style="margin:10px 0 0"></p>
-    </section>
-    <section>
-      <h2>Put on headphones</h2>
-      <p>Otherwise your friend hears your movie through your microphone. Wired sounds best.</p>
-      <button id="enter" class="go">Join and turn on microphone</button>
-      <p id="joinError" role="alert" style="margin:10px 0 0;color:#ffb4a2"></p>
-    </section>
+    <div class="view">
+      <svg class="scene" viewBox="-211 0 1422 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#scene" width="1000" height="800"/><image id="onScreen" x="190" y="124" width="620" height="349" preserveAspectRatio="xMidYMid slice"/></svg>
+      <p class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Watch Together</p>
+    </div>
+    <div class="lobby">
+      <p class="brand deskbrand"><svg aria-hidden="true"><use href="#logo"/></svg>Watch Together</p>
+      <header id="hostHead">
+        <h1>Two seats, one movie</h1>
+        <p>Press play once and it plays for both of you, with your voices on.</p>
+      </header>
+      <header id="guestStep" hidden>
+        <h1>Your friend saved you a seat</h1>
+        <p id="guestText"></p>
+      </header>
+      <section id="codeStep">
+        <h2>Have a room code?</h2>
+        <form id="codeForm" class="joinrow">
+          <input id="code" aria-label="Room code" placeholder="abcd-efgh" maxlength="12" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <button>Join room</button>
+        </form>
+        <p id="codeError" class="bad" role="alert"></p>
+      </section>
+      <section id="pickStep">
+        <h2 id="pickHead">Or start your own room</h2>
+        <label class="file pick"><svg class="i" aria-hidden="true"><use href="#i-add"/></svg><span>Choose movies</span><input id="pick" type="file" multiple accept="video/*,.mkv"></label>
+        <p id="picked"></p>
+        <p id="pickText"></p>
+      </section>
+      <section id="modeStep" role="radiogroup" aria-labelledby="modeHead">
+        <h2 id="modeHead">Who has the movie file?</h2>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="mode" id="modeBoth" checked><b>We both do</b>Best quality. Only your voices use the internet.</label>
+          <label class="choice"><input type="radio" name="mode" id="modeLive"><b>Only me</b>Sent live from this device as you watch.</label>
+        </div>
+      </section>
+      <section>
+        <button id="enter" class="go">Join and turn on microphone</button>
+        <p id="joinError" class="bad" role="alert"></p>
+        <p class="tip"><svg class="i" aria-hidden="true"><use href="#i-ears"/></svg><span>Wear headphones, or your friend hears your movie through your microphone. Wired sounds best.</span></p>
+      </section>
+    </div>
   </div>
 
   <div id="room" hidden>
     <div id="stage">
       <video id="v" playsinline preload="auto"></video>
+      <div id="empty"><div><svg class="scene" viewBox="-211 0 1422 800" aria-hidden="true"><use href="#scene" width="1000" height="800"/></svg><p id="emptyText"></p></div></div>
       <button id="resume" class="go" hidden>Tap to continue</button>
-      <p id="loading" hidden>Loading…</p>
-      <div id="topbar" class="over">
-        <span id="live">Connecting…</span>
-        <button id="mute2" aria-pressed="false">Mute me</button>
-      </div>
-      <p id="note" role="status" hidden></p>
       <button id="reopen" class="go" hidden>Open the movie again</button>
       <div id="controls" class="over">
-        <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Movie position" disabled>
-        <div class="row">
-          <button id="play" disabled>Play</button>
-          <button id="back" aria-label="Back 10 seconds" disabled>−10s</button>
-          <button id="fwd" aria-label="Forward 10 seconds" disabled>+10s</button>
-          <span id="time">0:00</span>
-          <button id="full" aria-label="Full screen">Full</button>
+        <div id="topbar">
+          <div><p id="title"></p><span id="live">Connecting…</span></div>
+          <div class="row">
+            <button id="mute2" class="ctl" aria-pressed="false"><svg class="i off" aria-hidden="true"><use href="#i-mic"/></svg><svg class="i on" aria-hidden="true"><use href="#i-micoff"/></svg><span>Mute me</span></button>
+            <button id="panelBtn" class="ctl" aria-label="Show or hide the room panel" aria-expanded="true"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button>
+          </div>
+        </div>
+        <div class="bottom">
+          <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Movie position" disabled>
+          <div class="row">
+            <div class="transport">
+              <button id="back" class="ctl" aria-label="Back 10 seconds" disabled><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button>
+              <button id="play" class="ctl" disabled><svg class="i off" aria-hidden="true"><use href="#i-play"/></svg><svg class="i on" aria-hidden="true"><use href="#i-pause"/></svg><span class="vh">Play</span></button>
+              <button id="fwd" class="ctl" aria-label="Forward 10 seconds" disabled><svg class="i" aria-hidden="true"><use href="#i-fwd"/></svg></button>
+            </div>
+            <span id="time">0:00</span>
+            <button id="soundBtn" class="ctl" aria-label="Volume" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg></button>
+            <button id="full" class="ctl" aria-label="Full screen"><svg class="i off" aria-hidden="true"><use href="#i-full"/></svg><svg class="i on" aria-hidden="true"><use href="#i-exit"/></svg><span class="vh">Full</span></button>
+          </div>
+        </div>
+        <div id="soundPop" hidden>
+          <label>Movie<input id="movieVol" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+          <label>Friend's voice<input id="voiceVol" type="range" min="0" max="1" step="0.01" value="1"></label>
         </div>
       </div>
+      <p id="note" role="status" hidden></p>
+      <p id="loading" hidden>Loading…</p>
     </div>
-    <div class="panel">
-      <p style="margin:0 0 4px">Room code: <strong id="roomCode" style="color:var(--text);user-select:all"></strong></p>
-      <p id="status" role="status">Connecting…</p>
-      <p id="net" style="margin:4px 0 0;font-size:15px;font-variant-numeric:tabular-nums"></p>
-      <p id="warn" role="alert" hidden></p>
-      <div class="actions">
-        <button id="invite">Invite friend</button>
-        <button id="mute" aria-pressed="false">Mute me</button>
-        <label class="file"><span>Add movies</span><input id="repick" type="file" multiple accept="video/*,.mkv"></label>
-      </div>
-    </div>
-    <div class="panel" id="listPanel" hidden>
-      <h2>Movies on this device</h2>
-      <div id="list"></div>
-    </div>
-    <div class="panel">
-      <label class="slider">Movie volume <input id="movieVol" type="range" min="0" max="1" step="0.01" value="0.7"></label>
-      <label class="slider">Friend's voice <input id="voiceVol" type="range" min="0" max="1" step="0.01" value="1"></label>
-      <label class="check"><input id="duck" type="checkbox" checked><span>Lower the movie while your friend talks</span></label>
-      <label class="check"><input id="raw" type="checkbox"><span>Turn off echo removal. Try this if the movie sounds thin or muffled. Headphones only.</span></label>
+    <div id="side">
+      <section>
+        <div class="people">
+          <div class="person" id="youTile"><div class="face"><svg class="i" aria-hidden="true"><use href="#i-person"/></svg></div><div><b>You</b><span id="youText"></span></div></div>
+          <div class="person" id="friendTile"><div class="face"><svg class="i" aria-hidden="true"><use href="#i-person"/></svg></div><div><b>Friend</b><span id="friendText"></span></div></div>
+        </div>
+        <p id="status" role="status">Connecting…</p>
+        <p id="net"></p>
+        <p id="warn" role="alert" hidden></p>
+        <div class="codebar"><p>Room code<strong id="roomCode"></strong></p><button id="invite" class="go">Invite friend</button></div>
+        <div class="actions">
+          <button id="mute" aria-pressed="false"><svg class="i off" aria-hidden="true"><use href="#i-mic"/></svg><svg class="i on" aria-hidden="true"><use href="#i-micoff"/></svg><span>Mute me</span></button>
+          <label class="file"><svg class="i" aria-hidden="true"><use href="#i-add"/></svg><span>Add movies</span><input id="repick" type="file" multiple accept="video/*,.mkv"></label>
+        </div>
+      </section>
+      <section id="listPanel" hidden>
+        <h2>Movies on this device</h2>
+        <div id="list"></div>
+      </section>
+      <section>
+        <h2>Sound</h2>
+        <label class="switch"><span>Lower the movie while your friend talks</span><input id="duck" type="checkbox" role="switch" checked></label>
+        <label class="switch"><span>Turn off echo removal<small>Try this if the movie sounds thin or muffled. Headphones only.</small></span><input id="raw" type="checkbox" role="switch"></label>
+      </section>
     </div>
   </div>
   <audio id="voice" autoplay></audio>
@@ -145,6 +362,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const v = $('v');
+const label = (id, text) => { const e = $(id).lastElementChild; if (e.textContent !== text) e.textContent = text; }; // the words beside an icon
 const CODE = 'abcdefghijkmnpqrstuvwxyz23456789'; // 32 letters, none that look alike
 
 // ---------- Room: the code lives in the link after #, so opening the link is joining ----------
@@ -163,16 +381,18 @@ $('codeForm').onsubmit = e => {
   e.preventDefault();
   const typed = $('code').value.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (/^[a-km-np-z2-9]{8}$/.test(typed)) location.hash = typed + '.code';
-  else $('codeError').textContent = 'That code does not look right. It has 8 letters or numbers, like abcd-efgh.';
+  else $('codeError').textContent = 'That code does not look right. It has 8 letters or numbers, like abcd‑efgh.';
 };
 function showMode() {
   history.replaceState(null, '', '#' + room + (invited && kind === 'code' ? '.code' : live ? '' : '.file'));
   $('modeStep').hidden = $('codeStep').hidden = invited;
-  $('guestStep').hidden = !invited;
+  $('guestStep').hidden = !invited; $('hostHead').hidden = invited;
+  $('pickHead').textContent = invited ? 'Your movies' : 'Or start your own room';
+  document.body.classList.toggle('there', invited); // the friend is already in their seat
   $('pickStep').hidden = invited && live && kind !== 'code';
   $('modeLive').checked = live; $('modeBoth').checked = !live;
   if (invited && kind === 'code') {
-    $('guestText').textContent = `Room ${showCode()}`;
+    $('guestText').textContent = `You are joining room ${showCode()}.`;
     $('pickText').textContent = 'If you have the movie files, choose them. If your friend sends the movie live, skip this.';
     return;
   }
@@ -727,20 +947,26 @@ function ahead() {
 }
 
 // ---------- Lower the movie while the friend talks ----------
-let ears, talkedAt = 0;
-function listen(stream) {
+let ears, talkedAt = 0, iTalkedAt = 0;
+function meter(stream, alive, heard) {
   ears ||= new AudioContext();
   ears.resume();
-  const a = ears.createAnalyser(), d = new Float32Array(a.fftSize);
-  ears.createMediaStreamSource(stream).connect(a);
+  const a = ears.createAnalyser(), d = new Float32Array(a.fftSize), from = ears.createMediaStreamSource(stream);
+  from.connect(a);
   const id = setInterval(() => {
-    if ($('voice').srcObject !== stream) return clearInterval(id);
+    if (!alive()) { from.disconnect(); return clearInterval(id); }
     a.getFloatTimeDomainData(d);
     let sum = 0;
     for (const x of d) sum += x * x;
-    if (Math.sqrt(sum / d.length) > 0.02) talkedAt = performance.now();
+    if (Math.sqrt(sum / d.length) > 0.02) heard();
   }, 50);
 }
+const listen = stream => meter(stream, () => $('voice').srcObject === stream, () => { talkedAt = performance.now(); });
+const talking = at => at > 0 && performance.now() - at < 400;
+setInterval(() => { // a ring around whoever is speaking
+  $('youTile').classList.toggle('talking', talking(iTalkedAt));
+  $('friendTile').classList.toggle('talking', talking(talkedAt) && connected());
+}, 120);
 setInterval(() => {
   const low = $('duck').checked && talkedAt && performance.now() - talkedAt < 900;
   const goal = $('movieVol').value * (low ? 0.4 : 1);
@@ -754,6 +980,7 @@ async function openMic() {
     audio: { echoCancellation: clean, noiseSuppression: true, autoGainControl: true } });
   const track = next.getAudioTracks()[0];
   track.enabled = $('mute').getAttribute('aria-pressed') !== 'true';
+  setTimeout(() => { if (mic === next) meter(next, () => mic === next, () => { iTalkedAt = performance.now(); }); }, 500);
   track.onended = renewMic; // headphones unplugged, or another app took the microphone
   return next;
 }
@@ -807,6 +1034,48 @@ const DID = {
 let said = '', saidUntil = 0;
 function say(text) { said = text; saidUntil = Date.now() + 3500; render(); }
 
+// The coloured part of a slider; loaded: how far the movie has arrived.
+function fill(id, loaded = 0) {
+  const e = $(id), part = x => `${Math.min(100, (x - e.min) / (e.max - e.min || 1) * 100) || 0}%`;
+  e.style.setProperty('--p', part(e.value)); e.style.setProperty('--b', part(loaded));
+}
+for (const id of ['movieVol', 'voiceVol']) { fill(id); $(id).addEventListener('input', () => fill(id)); }
+
+// "Some.Movie.2019.1080p.WEB-DL.mkv" reads better as "Some Movie 2019".
+function titleOf(name) {
+  const plain = name.replace(/\.\w{2,4}$/, '').replace(/[._]+/g, ' ').trim();
+  return plain.replace(/^(.{2,}?)[\s[({-]+(?:\d{3,4}p|4k|uhd|web-?(?:dl|rip)|blu-?ray|b[dr]rip|hdrip|x26[45]|hevc)\b.*$/i, '$1').replace(/[\s([-]+$/, '') || name;
+}
+
+// A still from each movie for its tile, taken on this device, one at a time and never while a movie plays.
+const stills = new Map();
+let camera = Promise.resolve();
+function wantStill(f) {
+  const key = placeKey(f);
+  if (stills.has(key)) return;
+  stills.set(key, {});
+  camera = camera.then(async () => {
+    while (going()) await sleep(1000);
+    stills.set(key, await still(f));
+    renderList();
+  }).catch(() => {}); // a file this device cannot show keeps its plain tile
+}
+async function still(f) {
+  const p = document.createElement('video'), src = URL.createObjectURL(f);
+  const when = name => new Promise((yes, no) => { p.addEventListener(name, yes, { once: true }); p.onerror = no; setTimeout(no, 8000); });
+  try {
+    p.muted = true; p.preload = 'auto'; p.src = src;
+    await when('loadeddata');
+    const there = when('seeked');
+    p.currentTime = Math.min(p.duration * 0.2, 600);
+    await there;
+    const c = document.createElement('canvas'), k = Math.max(640 / p.videoWidth, 360 / p.videoHeight);
+    c.width = 640; c.height = 360;
+    c.getContext('2d').drawImage(p, (640 - p.videoWidth * k) / 2, (360 - p.videoHeight * k) / 2, p.videoWidth * k, p.videoHeight * k);
+    return { src: c.toDataURL('image/jpeg', 0.8), duration: p.duration };
+  } finally { p.onerror = null; p.removeAttribute('src'); p.load(); URL.revokeObjectURL(src); }
+}
+
 let dragging = false;
 function render() {
   const on = connected(), lost = synced && !on;
@@ -836,8 +1105,17 @@ function render() {
   warn('slow', sending && slow ? `The connection is slower than this movie needs (${speed.toFixed(1)} Mbps). Make a smaller copy with the converter, or wait for more to load.` : '');
   $('loading').hidden = !(S.wait && going());
   $('loading').textContent = remote ? 'Loading…' : 'Loading for your friend…';
-  $('play').textContent = going() ? 'Pause' : 'Play';
+  label('play', going() ? 'Pause' : 'Play'); $('play').toggleAttribute('data-on', going());
   if (!dragging) $('seek').value = v.currentTime;
+  fill('seek', remote && left < 1e5 ? v.currentTime + left : remote ? v.duration : 0);
+  document.body.classList.toggle('there', on);
+  const title = titleOf(file?.name || (remote && friend?.name) || '');
+  if ($('title').textContent !== title) $('title').textContent = title;
+  $('empty').hidden = !!(file || remote);
+  $('emptyText').textContent = invited && live ? "Your friend's movie opens here" : 'Add a movie and it opens here';
+  $('youText').textContent = muted ? 'Muted' : 'Microphone on';
+  $('friendText').textContent = on ? 'Here' : lost ? 'Reconnecting…' : 'Not here yet';
+  $('invite').classList.toggle('go', !on);
   $('time').textContent = `${clock(dragging ? $('seek').value : v.currentTime)} / ${clock(v.duration)}`;
 }
 
@@ -849,8 +1127,8 @@ function addFiles(list) {
     const f = findWanted() || (remote ? null : files[0]);
     if (f) load(f);
   } else if (wanted && file.name !== wanted.name && findWanted()) load(findWanted());
-  $('picked').textContent = files.length > 1 ? `${files.length} movies chosen. First: ${files[0].name}` : files[0]?.name || '';
-  renderList(); checkFiles();
+  $('picked').textContent = files.length > 1 ? `${files.length} movies chosen. First: ${titleOf(files[0].name)}` : files[0] ? titleOf(files[0].name) : '';
+  files.forEach(wantStill); renderList(); checkFiles();
 }
 function pickMovie(f) {
   if (f === file) return;
@@ -863,12 +1141,21 @@ function pickMovie(f) {
 function renderList() {
   $('listPanel').hidden = !files.length;
   $('list').replaceChildren(...files.map(f => {
-    const b = document.createElement('button');
-    b.textContent = f.name;
+    const { src, duration } = stills.get(placeKey(f)) || {}, at = f === file ? target() : savedPlace(f);
+    const b = document.createElement('button'), frame = document.createElement('span'), name = document.createElement('span');
+    const title = document.createElement('b'), small = document.createElement('small');
+    frame.className = 'frame'; name.className = 'name';
+    if (src) { const img = new Image(); img.src = src; img.alt = ''; frame.append(img); }
+    if (duration && at > 5) { const bar = document.createElement('i'); bar.style.setProperty('--w', `${at / duration * 100}%`); frame.append(bar); }
+    title.textContent = titleOf(f.name);
+    small.textContent = [f === file ? 'On screen' : duration && at > 5 ? `${clock(duration - at)} left` : duration ? clock(duration) : '', f.name].filter(Boolean).join(' · ');
+    name.append(title, small); b.append(frame, name);
     b.setAttribute('aria-current', f === file);
     b.onclick = () => pickMovie(f);
     return b;
   }));
+  const first = files[0] && stills.get(placeKey(files[0]))?.src; // in the lobby, the movie is already on the screen
+  if (first && !$('join').hidden) { $('onScreen').setAttribute('href', first); $('onScreen').classList.add('lit'); }
 }
 function load(f) {
   ourPause = false;
@@ -991,8 +1278,8 @@ $('mute').onclick = $('mute2').onclick = () => {
 function showMuted(muted) {
   sessionStorage.muted = muted;
   for (const b of [$('mute'), $('mute2')]) {
-    b.setAttribute('aria-pressed', muted);
-    b.textContent = muted ? 'Unmute me' : 'Mute me';
+    b.setAttribute('aria-pressed', muted); b.toggleAttribute('data-on', muted);
+    label(b.id, muted ? 'Unmute me' : 'Mute me');
   }
 }
 showMuted(sessionStorage.muted === 'true'); // a reload must not switch a muted microphone back on
@@ -1008,9 +1295,15 @@ $('full').onclick = async () => {
 };
 
 document.addEventListener('fullscreenchange', () => {
-  $('full').textContent = document.fullscreenElement ? 'Exit' : 'Full';
+  label('full', document.fullscreenElement ? 'Exit' : 'Full'); $('full').toggleAttribute('data-on', !!document.fullscreenElement);
   $('full').setAttribute('aria-label', document.fullscreenElement ? 'Exit full screen' : 'Full screen');
 });
+
+$('panelBtn').onclick = () => $('panelBtn').setAttribute('aria-expanded', !$('room').classList.toggle('alone'));
+function showSound(open) { $('soundPop').hidden = !open; $('soundBtn').setAttribute('aria-expanded', open); }
+$('soundBtn').onclick = () => showSound($('soundPop').hidden);
+addEventListener('pointerdown', e => { if (!e.target.closest?.('#soundPop, #soundBtn')) showSound(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape') showSound(false); });
 
 let hideTimer;
 function showControls(e) {
@@ -1018,7 +1311,7 @@ function showControls(e) {
   if (e.type === 'pointerdown' && getComputedStyle($('controls')).pointerEvents === 'none') $('stage').classList.add('waking');
   $('stage').classList.remove('quiet');
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(() => { if (S.playing && !v.paused) $('stage').classList.add('quiet'); }, 3500);
+  hideTimer = setTimeout(() => { if (S.playing && !v.paused && $('soundPop').hidden) $('stage').classList.add('quiet'); }, 3500);
 }
 for (const e of ['pointerdown', 'pointermove', 'focusin']) $('stage').addEventListener(e, showControls);
 v.addEventListener('playing', showControls);
