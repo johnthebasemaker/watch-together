@@ -319,6 +319,14 @@ let playedFrom = 0;
 v.addEventListener('playing', () => { playedFrom = v.currentTime; });
 
 // ---------- Connection: first phone claims the room name, the other connects to it ----------
+// Most networks let the two devices talk directly. When they do not, a relay passes the (encrypted) voices on.
+// PeerJS's own relays no longer exist, so name one that does: a free public one, see https://turn.evan-brass.net
+// shortcut: about 0.2 Mbps, enough for voices and staying in step but not for sending a movie; use a paid relay for that.
+const RELAY = 'turn.evan-brass.net';
+const ROUTES = { config: { iceServers: [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+  { urls: [`turn:${RELAY}`, `turn:${RELAY}?transport=tcp`, `turns:${RELAY}:443?transport=tcp`], username: 'user', credential: 'password' },
+] } };
 let peer, link, call, mic, isHost = false, lastSeen = 0, timer, blocked = 0, busy = false, friend = null;
 
 // The introduction service can fail to answer at all: never wait on it forever.
@@ -393,7 +401,7 @@ function connect() {
   old?.destroy();
   checkFiles(); render();
 
-  const p = peer = new Peer('watch2-' + room);
+  const p = peer = new Peer('watch2-' + room, ROUTES);
   watchdog(p);
   p.on('open', () => { if (p === peer) { isHost = true; render(); } });
   p.on('connection', c => {
@@ -424,7 +432,7 @@ function connect() {
 function joinAsGuest() {
   clearTimeout(timer); // losing the room name also fires 'disconnected', which is not a lost connection
   isHost = false;
-  const p = peer = new Peer();
+  const p = peer = new Peer(ROUTES);
   watchdog(p);
   p.on('open', () => {
     if (p !== peer) return;
@@ -818,7 +826,7 @@ function render() {
       : 'Connected. Nobody has chosen a movie yet.')
     : blocked >= 2 ? 'Your friend is there, but a network is blocking the connection. Switch one phone between Wi-Fi and mobile data.'
     : busy ? 'Two people are already in this room. Trying again…'
-    : isHost ? 'Waiting for your friend. Tap Invite friend to send the link.' : 'Connecting…';
+    : isHost ? `Waiting for your friend in room ${showCode()}. Tap Invite friend to send the link.` : `Connecting to room ${showCode()}…`;
   if ($('status').textContent !== text) $('status').textContent = text;
   const sending = streaming(), left = remote ? ahead() : friend?.ahead, slow = Math.max(stalls, friend?.stalls || 0) >= 3;
   const speed = sending ? (remote ? remote.rate : file.size / v.duration) * 8 / 1e6 : 0;
