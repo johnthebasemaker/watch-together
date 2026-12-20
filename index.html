@@ -28,12 +28,15 @@
   #stage:fullscreen { border-radius:0; }
   #stage:fullscreen #v { width:100%; height:100%; aspect-ratio:auto; }
   #controls { position:absolute; inset:auto 0 0; padding:28px 12px 12px; background:linear-gradient(transparent, #000c); transition:opacity .2s; }
-  #stage.quiet #controls:not(:has(:focus-visible)) { opacity:0; pointer-events:none; }
-  #stage.waking #controls { pointer-events:none; }
+  #topbar { position:absolute; inset:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 12px 28px; background:linear-gradient(#000c, transparent); transition:opacity .2s; }
+  #stage.quiet .over:not(:has(:focus-visible)) { opacity:0; pointer-events:none; }
+  #stage.waking .over { pointer-events:none; }
+  #note { position:absolute; inset:70px 12px auto; margin:0 auto; width:fit-content; max-width:calc(100% - 24px); padding:8px 16px; border-radius:10px; background:#000c; color:var(--text); text-align:center; pointer-events:none; }
+  #reopen { position:absolute; z-index:1; inset:0; margin:auto; width:min(320px, calc(100% - 32px)); height:64px; }
   #controls .row { display:flex; gap:8px; align-items:center; }
-  #controls button { padding:0 12px; background:#262c32d9; }
+  .over button { padding:0 12px; background:#262c32d9; }
   #time { margin-left:auto; font-variant-numeric:tabular-nums; font-size:15px; }
-  #resume { position:absolute; inset:0; margin:auto; width:220px; height:64px; }
+  #resume { position:absolute; z-index:1; inset:0; margin:auto; width:220px; height:64px; }
   #loading { position:absolute; inset:0 0 70px; margin:auto; width:max-content; height:max-content; padding:8px 16px; border-radius:10px; background:#000c; color:var(--text); }
   input[type=range] { width:100%; height:36px; accent-color:var(--go); margin:0; }
   label.slider { display:block; margin-bottom:6px; }
@@ -45,6 +48,15 @@
   .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
   #status { color:var(--text); margin:0; }
   #warn { color:#ffb4a2; margin:10px 0 0; }
+  #stage:fullscreen #topbar { padding:max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 28px max(12px, env(safe-area-inset-left)); }
+  #stage:fullscreen #controls { padding:28px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  /* A phone held sideways: the picture and its controls fill the screen, the rest is below. */
+  @media (orientation:landscape) and (max-height:500px) {
+    main:has(#room:not([hidden])) { padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left); max-width:none; }
+    main:has(#room:not([hidden])) h1 { display:none; }
+    #stage { height:100vh; height:100dvh; border-radius:0; }
+    #v { height:100%; aspect-ratio:auto; }
+  }
 </style>
 </head>
 <body>
@@ -88,7 +100,13 @@
       <video id="v" playsinline preload="auto"></video>
       <button id="resume" class="go" hidden>Tap to continue</button>
       <p id="loading" hidden>Loading…</p>
-      <div id="controls">
+      <div id="topbar" class="over">
+        <span id="live">Connecting…</span>
+        <button id="mute2" aria-pressed="false">Mute me</button>
+      </div>
+      <p id="note" role="status" hidden></p>
+      <button id="reopen" class="go" hidden>Open the movie again</button>
+      <div id="controls" class="over">
         <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Movie position" disabled>
         <div class="row">
           <button id="play" disabled>Play</button>
@@ -186,6 +204,7 @@ const placeKey = f => `place:${f.name}:${f.size}`;
 const savedPlace = f => { try { return +localStorage[placeKey(f)] || 0; } catch { return 0; } };
 function savePlace() {
   if (!file || !(v.duration > 0)) return;
+  if (wanted && wanted.name !== file.name) return; // the shared position belongs to another movie
   const t = target();
   try { localStorage[placeKey(file)] = t > v.duration - 30 ? 0 : t; } catch {}
 }
@@ -200,15 +219,16 @@ function lose() {
   away = true; lastSeek = 0;
   follow();
 }
-const bothReady = () => !!link?.open && lastSeen > 0 && !quiet() && v.readyState >= 1 && (streaming() || (!!file && !!friend?.stream));
+const connected = () => !!link?.open && lastSeen > 0 && !quiet();
+const bothReady = () => connected() && v.readyState >= 1 && (streaming() || (!!file && !!friend?.stream));
 
-function change(play, pos, ready = false) {
+function change(play, pos, ready = false, act = '') {
   away = false;
   pos = Math.max(0, Math.min(pos, v.duration || Infinity));
   const wait = play && !ready && (!!remote || streaming()), playing = play && !wait;
   // Starting slightly in the future lets both phones begin at the same moment.
   S = { rev: S.rev + 1, playing, wait, pos, at: Date.now() + (playing ? 300 : 0), mine: true };
-  sendState();
+  sendState(act);
   lastSeek = 0;
   follow();
 }
@@ -280,7 +300,7 @@ v.addEventListener('loadedmetadata', () => {
 // A pause we did not ask for (phone call, screen off, headphones unplugged) pauses both phones.
 v.addEventListener('pause', () => {
   if (ourPause) { ourPause = false; return; }
-  if (S.playing && !v.ended && v.readyState > 0) change(false, here());
+  if (S.playing && !v.ended && v.readyState > 0) change(false, here(), false, 'held');
 });
 v.addEventListener('ended', () => { if (S.playing) change(false, v.duration); });
 let retries = 0;
@@ -309,16 +329,67 @@ function retry(ms) {
   timer = setTimeout(connect, ms);
 }
 
+const myKey = crypto.randomUUID(); // tells the friend's page that a second connection is still this page
+let spare = null, pending = null, patience = 0, calledAt = 0;
+
+function hangUp() {
+  const old = [link, call, ...pipes];
+  link = call = null;
+  pipes.clear();
+  for (const c of old) c?.close();
+  if (friend) friend.ahead = undefined;
+  samples = []; best = Infinity; cap = Infinity; draining = 0; landed = [];
+  queue = []; asked.clear();
+}
+
+// The friend is gone. Stay reachable and redial for a while; start from scratch only if that fails.
+function lost() {
+  busy = !lastSeen && !synced;
+  const met = lastSeen > 0;
+  if (met) { lose(); patience = Date.now() + 12000; }
+  hangUp();
+  retry(met ? 12000 : busy ? 3000 : Math.max(500, patience - Date.now()));
+  render();
+}
+const patient = () => Date.now() < patience;
+
+// Guest: open a second connection while the first one is failing, and move over if it answers sooner.
+function dial() {
+  if (spare || !peer?.open || peer.disconnected) return;
+  const c = spare = peer.connect('watch2-' + room, { reliable: true, metadata: { key: myKey } });
+  if (!c) return;
+  const drop = () => { if (spare === c) spare = null; c.close(); };
+  setTimeout(() => { if (spare === c) drop(); }, 6000);
+  c.on('open', () => {
+    if (spare !== c || (link && lastSeen && Date.now() - lastSeen < 1500)) return drop(); // the first one recovered
+    spare = null;
+    if (link) hangUp();
+    use(c);
+  });
+}
+
+// Without the introduction service nobody can redial, so get back to it at once.
+function backToService(p) {
+  if (p !== peer) return;
+  if (!link && !patient()) return retry(2000);
+  setTimeout(() => { if (p === peer && p.disconnected && !p.destroyed) p.reconnect(); }, 1000);
+}
+
+// Guest: replace a voice call or movie lane that died on its own.
+function heal() {
+  if (!peer.open) return;
+  if (call && !call.open && Date.now() - calledAt > 8000) hear(peer.call(link.peer, mic));
+  // Three lanes: on a long or patchy route one lost packet then slows only a third of the movie.
+  if (live) for (let i = pipes.size; i < 3; i++) usePipe(peer.connect(link.peer, { label: 'movie', serialization: 'raw', reliable: true }));
+}
+
 function connect() {
   clearTimeout(timer);
   if (link && lastSeen) lose();
   const old = peer;
-  peer = link = call = null;
-  pipes.clear();
-  if (friend) friend.ahead = undefined;
+  peer = null; spare = pending = null; patience = 0;
+  hangUp();
   old?.destroy();
-  samples = []; best = Infinity; cap = Infinity; draining = 0; landed = [];
-  queue = []; asked.clear();
   checkFiles(); render();
 
   const p = peer = new Peer('watch2-' + room);
@@ -326,20 +397,26 @@ function connect() {
   p.on('open', () => { if (p === peer) { isHost = true; render(); } });
   p.on('connection', c => {
     if (p === peer && link && c.peer === link.peer && c.label === 'movie') return usePipe(c);
-    if (p === peer && quiet()) { // the friend is back before we noticed the old connection was dead
-      const old = link;
-      link = null; pipes.clear(); lose();
-      call?.close(); old.close();
+    if (p === peer && link && c.label !== 'movie' && friend?.key && c.metadata?.key === friend.key) {
+      pending = c; // the same page dialled again: move over as soon as it speaks
+      c.once('data', m => {
+        if (pending !== c) return;
+        const keep = call?.peer === c.peer && Date.now() - calledAt < 3000 ? call : null; // its new call can arrive first
+        if (keep) call = null;
+        pending = null; hangUp(); use(c); call = keep; receive(m);
+      });
+      return;
     }
+    if (p === peer && quiet()) { lose(); hangUp(); } // the friend is back before we noticed the old connection was dead
     if (p !== peer || link) { c.on('open', () => c.close()); return; } // two people only
     use(c);
   });
-  p.on('call', c => { if (p === peer && link && c.peer === link.peer) { c.answer(mic); hear(c); } });
-  p.on('disconnected', () => { if (p === peer && !link) retry(2000); });
+  p.on('call', c => { if (p === peer && [link?.peer, pending?.peer].includes(c.peer)) { c.answer(mic); hear(c); } });
+  p.on('disconnected', () => backToService(p));
   p.on('error', e => {
     if (p !== peer) return;
     if (e.type === 'unavailable-id') { joinAsGuest(); p.destroy(); }
-    else if (!link) retry(3000);
+    else if (!link && !patient()) retry(3000);
   });
 }
 
@@ -350,33 +427,39 @@ function joinAsGuest() {
   watchdog(p);
   p.on('open', () => {
     if (p !== peer) return;
-    const c = p.connect('watch2-' + room, { reliable: true });
-    use(c);
-    c.on('open', () => { 
-      if (c !== link) return;
-      hear(p.call(c.peer, mic));
-    });
+    if (link || patient()) return; // only back at the introduction service
+    use(p.connect('watch2-' + room, { reliable: true, metadata: { key: myKey } }));
   });
-  p.on('disconnected', () => { if (p === peer && !link) retry(2000); });
-  p.on('error', () => { if (p === peer && !link?.open) retry(3000); });
+  p.on('disconnected', () => backToService(p));
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (e.type === 'peer-unavailable') spare = null;
+    if (!link?.open && !patient()) retry(3000);
+  });
 }
 
 function use(c) {
+  clearTimeout(timer);
   link = c;
   lastSeen = 0;
   setTimeout(() => { if (c === link && !lastSeen) { blocked++; connect(); } }, 15000);
-  c.on('open', () => {
+  const begin = () => {
     if (c !== link) return;
     for (let i = 0; i < 5; i++) setTimeout(ping, i * 150);
-    sendInfo(); sendState(); render();
+    sendInfo();
     if (!invited && file) sendPick();
-  });
+    sendState(); render();
+    if (!isHost) hear(peer.call(c.peer, mic));
+  };
+  if (c.open) begin(); else c.on('open', begin);
   c.on('data', m => { if (c === link) receive(m); });
-  c.on('close', () => { if (c === link) { busy = !lastSeen; if (lastSeen) lose(); retry(busy ? 3000 : 500); render(); } });
+  c.on('close', () => { if (c === link) lost(); });
 }
 
 function hear(c) {
-  call = c;
+  if (!c) return;
+  if (call && call !== c) call.close();
+  call = c; calledAt = Date.now();
   c.on('stream', s => {
     $('voice').srcObject = s; $('voice').play().catch(() => {});
     listen(s);
@@ -391,8 +474,8 @@ function hear(c) {
 
 const send = m => { if (link?.open) link.send(m); };
 const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(ahead(), 1e6) : -1, stalls, received });
-const sendState = () => send({ type: 'state', rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt(), seen: synced });
-const sendInfo = () => send({ type: 'info', duration: v.duration || 0, live: invited ? null : live, name: file?.name || '', stream: file && v.duration
+const sendState = (act = '') => send({ type: 'state', act, rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt(), seen: synced });
+const sendInfo = () => send({ type: 'info', duration: v.duration || 0, key: myKey, live: invited ? null : live, name: file?.name || '', stream: file && v.duration
   ? { tag, size: file.size, type: file.type, id: `${file.size}-${file.lastModified}` } : null });
 
 function receive(m) {
@@ -405,9 +488,10 @@ function receive(m) {
     if (num(m.received)) landed = [...landed, [Date.now(), m.received]].slice(-4);
   }
   if (m.type === 'pick' && typeof m.name === 'string' && num(m.size)) { // the friend switched movies: follow with our copy
+    savePlace();
     wanted = { name: m.name.slice(0, 200), size: m.size };
     const mine = findWanted();
-    if (mine) { if (mine !== file) load(mine); }
+    if (mine) { if (mine !== file) { load(mine); say(`Your friend chose ${wanted.name}`); } }
     else if (live && file) { // we lack this one, so receive it live
       file = null; sendInfo(); renderList();
       if (friend?.stream && friend.name === wanted.name) openRemote(friend.stream, friend.duration);
@@ -427,11 +511,9 @@ function receive(m) {
   }
   if (m.type === 'info' && num(m.duration)) {
     const x = m.stream, good = x && num(x.tag) && num(x.size) && x.size > 0 && typeof x.id === 'string' && m.duration > 0;
-    friend = { duration: m.duration, name: String(m.name || '').slice(0, 200), stream: good ? x : null };
+    friend = { key: typeof m.key === 'string' ? m.key : '', duration: m.duration, name: String(m.name || '').slice(0, 200), stream: good ? x : null };
     if (invited && typeof m.live === 'boolean') live = m.live; // the person who started the room decides
-    // Three lanes: on a long or patchy route one lost packet then slows only a third of the movie.
-    if (live && !isHost && !pipes.size)
-      for (let i = 0; i < 3; i++) usePipe(peer.connect(link.peer, { label: 'movie', serialization: 'raw', reliable: true }));
+    if (!isHost) heal();
     if (live && good && !file) openRemote(x, m.duration);
     checkFiles(); render();
   }
@@ -442,6 +524,7 @@ function receive(m) {
     synced = true;
     if (!follows) return;
     away = away && !m.playing && m.rev === S.rev;
+    if (typeof m.act === 'string' && Object.hasOwn(DID, m.act)) say(DID[m.act](clock(m.pos)));
     S = { rev: m.rev, playing: m.playing, wait: m.wait === true && !m.playing, pos: Math.max(0, m.pos), at: m.at, mine: false };
     lastSeek = 0;
     follow();
@@ -450,9 +533,12 @@ function receive(m) {
 
 setInterval(() => {
   if (quiet()) lose();
-  else if (away && bothReady()) change(true, S.pos);
+  else if (away && bothReady()) { change(true, S.pos); say('Connected again'); }
+  const silence = link && lastSeen ? Date.now() - lastSeen : 0;
+  if (!isHost && (silence > 2000 || (!link && patient()))) dial();
+  if (!isHost && connected()) heal();
   if (!link?.open) return;
-  if (lastSeen && Date.now() - lastSeen > 10000) connect(); else ping();
+  if (silence > 10000) lost(); else ping();
 }, 500);
 addEventListener('pagehide', () => { savePlace(); peer?.destroy(); });
 
@@ -466,7 +552,9 @@ const pumping = () => [...pipes].some(c => c.busy);
 const pipeOpen = () => [...pipes].some(c => c.open);
 
 function usePipe(c) {
+  if (!c) return;
   pipes.add(c);
+  setTimeout(() => { if (!c.open && pipes.delete(c)) c.close(); }, 10000);
   c.on('open', () => {
     if (!pipes.has(c)) return;
     pump();
@@ -476,7 +564,9 @@ function usePipe(c) {
     if (remote && v.error) v.src = remote.src + '?again';
   });
   c.on('data', d => { if (pipes.has(c) && d instanceof ArrayBuffer) arrive(c, d); });
-  c.on('close', () => { if (pipes.has(c) && link) retry(500); });
+  c.on('close', () => { // what this lane was carrying is gone: ask again on the others
+    if (pipes.delete(c) && remote) { asked.clear(); want(blockAt, true); }
+  });
 }
 
 // Replies slowing down means the movie is filling the line and delaying the voices.
@@ -696,11 +786,30 @@ const clock = s => {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 };
+// What the friend just did, shown on the picture for a moment.
+const DID = {
+  play: () => 'Your friend pressed Play',
+  pause: () => 'Your friend paused',
+  held: () => "Paused: your friend's device was interrupted",
+  back: () => 'Your friend went back 10 seconds',
+  fwd: () => 'Your friend skipped 10 seconds',
+  seek: t => `Your friend moved to ${t}`,
+};
+let said = '', saidUntil = 0;
+function say(text) { said = text; saidUntil = Date.now() + 3500; render(); }
+
 let dragging = false;
 function render() {
-  const text = away && !(link?.open && lastSeen && !quiet())
-    ? `Connection lost. Paused at ${clock(S.pos)}. It carries on by itself when your friend is back.`
-    : link?.open && lastSeen
+  const on = connected(), lost = synced && !on;
+  const note = lost ? `Reconnecting…${going() ? '' : ` Paused at ${clock(S.pos)}`}`
+    : away ? 'Waiting for your friend to open the movie' : Date.now() < saidUntil ? said : '';
+  if ($('note').textContent !== note) $('note').textContent = note;
+  $('note').hidden = !note;
+  const muted = $('mute').getAttribute('aria-pressed') === 'true' ? ' · You are muted' : '';
+  $('live').textContent = (on ? 'Connected' : lost ? 'Reconnecting…' : isHost ? 'Waiting for your friend' : 'Connecting…') + muted;
+  const text = lost && blocked < 2
+    ? `Connection lost. ${going() ? 'Reconnecting…' : `Paused at ${clock(S.pos)}. It carries on by itself when your friend is back.`}`
+    : on
     ? (file && friend?.stream ? (sameFile() ? 'Connected. You both have the same movie file.' : 'Connected. You can talk and watch.')
       : live && (file || friend?.stream) ? 'Connected. You can talk and watch.'
       : file ? 'Connected. Your friend has not chosen a movie yet.'
@@ -736,10 +845,11 @@ function addFiles(list) {
 }
 function pickMovie(f) {
   if (f === file) return;
+  savePlace();
   wanted = null;
   load(f);
+  sendPick(); // before the position, so the friend can still save the old movie's place
   change(false, savedPlace(f));
-  sendPick();
 }
 function renderList() {
   $('listPanel').hidden = !files.length;
@@ -760,10 +870,68 @@ function load(f) {
   warn('file', ''); warn('sound', '');
   playedFrom = 0;
   if (!synced && S.rev === 0) S.pos = savedPlace(f);
-  sessionStorage.movie = f.name; warn('again', '');
+  sessionStorage.movie = f.name; warn('again', ''); $('reopen').hidden = true;
   v.src = url = URL.createObjectURL(f);
   renderList(); checkFiles();
 }
+
+// Chrome can keep a link to the chosen files, so a reload opens them again without choosing.
+let handles = [], plainPicker = !window.showOpenFilePicker;
+async function kept(value) {
+  const db = await new Promise((yes, no) => {
+    const q = indexedDB.open('watch', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('kept');
+    q.onsuccess = () => yes(q.result); q.onerror = () => no(q.error);
+  });
+  try {
+    return await new Promise((yes, no) => {
+      const tx = db.transaction('kept', value ? 'readwrite' : 'readonly'), store = tx.objectStore('kept');
+      const q = value ? store.put(value, 'movies') : store.get('movies');
+      tx.oncomplete = () => yes(q.result); tx.onabort = tx.onerror = () => no(tx.error);
+    });
+  } finally { db.close(); }
+}
+async function choose(e) {
+  if (plainPicker) return; // the ordinary file picker opens
+  e.preventDefault();
+  const input = e.currentTarget, asked = performance.now();
+  try {
+    const picked = await showOpenFilePicker({ multiple: true, id: 'movies', startIn: 'videos',
+      types: [{ description: 'Movies', accept: { 'video/*': ['.mp4', '.m4v', '.mkv', '.webm', '.mov'] } }] });
+    const list = await Promise.all(picked.map(h => h.getFile()));
+    for (const f of list) if (!(await f.slice(0, 16).arrayBuffer()).byteLength) throw new Error('unreadable');
+    addFiles(list);
+    handles.push(...picked);
+    kept({ room, handles }).catch(() => {});
+  } catch (err) {
+    if (err.name === 'AbortError' && performance.now() - asked > 500) return; // closed without choosing
+    plainPicker = true; // this device's newer picker does not work: use the ordinary one from now on
+    input.click();
+  }
+}
+$('pick').onclick = $('repick').onclick = choose;
+
+// ask: allowed to show Chrome's permission question, which needs a tap first
+async function reopen(ask) {
+  const saved = await kept().catch(() => null);
+  if (file || saved?.room !== room) return 'none';
+  const list = [];
+  let locked = false;
+  for (const h of saved.handles) {
+    try {
+      const how = { mode: 'read' };
+      if ((ask ? await h.requestPermission(how) : await h.queryPermission(how)) === 'granted') list.push(await h.getFile());
+      else locked = true;
+    } catch {} // moved or deleted since
+  }
+  if (file) return 'none';
+  if (!list.some(f => f.name === sessionStorage.movie)) return locked ? 'locked' : 'none';
+  handles = saved.handles;
+  addFiles(list.sort((a, b) => (b.name === sessionStorage.movie) - (a.name === sessionStorage.movie)));
+  return 'open';
+}
+const askToChoose = () => { if (!file && sessionStorage.movie) warn('again', `Tap Add movies and choose ${sessionStorage.movie} to carry on where you were.`); };
+$('reopen').onclick = async () => { await reopen(true).catch(() => {}); $('reopen').hidden = true; askToChoose(); };
 $('pick').onchange = e => addFiles(e.target.files);
 $('repick').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
 
@@ -791,29 +959,32 @@ async function join() {
 if (sessionStorage.joined === room) navigator.permissions?.query({ name: 'microphone' }).then(async p => {
   if (p.state !== 'granted') return;
   if (!window.Peer) return; // the library was cut off: the page is about to load again
+  const movie = reopen(false).catch(() => 'none');
   await join();
-  if (!file && sessionStorage.movie) warn('again', `Tap Add movies and choose ${sessionStorage.movie} to carry on where you were.`);
+  if (await movie === 'locked') $('reopen').hidden = false; else askToChoose();
 }).catch(() => {});
 // After a reload Chrome may hold sound back until the first tap.
 addEventListener('pointerdown', () => { ears?.resume(); if ($('voice').srcObject && $('voice').paused) $('voice').play().catch(() => {}); });
 
-$('play').onclick = () => change(!going(), v.ended && !going() ? 0 : S.wait ? S.pos : here());
-$('back').onclick = () => change(going(), target() - 10);
-$('fwd').onclick = () => change(going(), target() + 10);
+$('play').onclick = () => change(!going(), v.ended && !going() ? 0 : S.wait ? S.pos : here(), false, going() ? 'pause' : 'play');
+$('back').onclick = () => change(going(), target() - 10, false, 'back');
+$('fwd').onclick = () => change(going(), target() + 10, false, 'fwd');
 $('seek').oninput = () => { dragging = true; render(); };
-$('seek').onchange = () => { dragging = false; change(going(), +$('seek').value); };
+$('seek').onchange = () => { dragging = false; change(going(), +$('seek').value, false, 'seek'); };
 $('resume').onclick = follow;
 $('voiceVol').oninput = () => { $('voice').volume = $('voiceVol').value; };
 v.volume = 0.7;
-$('mute').onclick = () => {
+$('mute').onclick = $('mute2').onclick = () => {
   const muted = $('mute').getAttribute('aria-pressed') !== 'true';
   mic.getAudioTracks()[0].enabled = !muted;
-  showMuted(muted);
+  showMuted(muted); render();
 };
 function showMuted(muted) {
   sessionStorage.muted = muted;
-  $('mute').setAttribute('aria-pressed', muted);
-  $('mute').textContent = muted ? 'Unmute me' : 'Mute me';
+  for (const b of [$('mute'), $('mute2')]) {
+    b.setAttribute('aria-pressed', muted);
+    b.textContent = muted ? 'Unmute me' : 'Mute me';
+  }
 }
 showMuted(sessionStorage.muted === 'true'); // a reload must not switch a muted microphone back on
 $('invite').onclick = async () => {
@@ -826,6 +997,11 @@ $('full').onclick = async () => {
   if (document.fullscreenElement) return document.exitFullscreen();
   try { await $('stage').requestFullscreen(); await screen.orientation.lock('landscape'); } catch {}
 };
+
+document.addEventListener('fullscreenchange', () => {
+  $('full').textContent = document.fullscreenElement ? 'Exit' : 'Full';
+  $('full').setAttribute('aria-label', document.fullscreenElement ? 'Exit full screen' : 'Full screen');
+});
 
 let hideTimer;
 function showControls(e) {
