@@ -223,6 +223,7 @@ const connected = () => !!link?.open && lastSeen > 0 && !quiet();
 const bothReady = () => connected() && v.readyState >= 1 && (streaming() || (!!file && !!friend?.stream));
 
 function change(play, pos, ready = false, act = '') {
+  if (act) saidUntil = 0; // what the friend did before this no longer fits
   away = false;
   pos = Math.max(0, Math.min(pos, v.duration || Infinity));
   const wait = play && !ready && (!!remote || streaming()), playing = play && !wait;
