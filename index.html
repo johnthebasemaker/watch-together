@@ -178,7 +178,7 @@
     h1 { font-size:46px; }
     #join { grid-template:1fr / minmax(440px, 5fr) 7fr; }
     .view { order:2; height:100dvh; position:sticky; top:0; }
-    .view .scene { height:100%; }
+    .view .scene { position:absolute; height:100%; width:max(100%, 177.8dvh); left:50%; translate:-50%; }
     .view .brand { display:none; }
     .lobby { justify-content:center; padding:40px 48px; max-width:600px; margin:0 0 0 auto; }
     #room { display:grid; grid-template-columns:minmax(0, 1fr) 372px; height:100vh; height:100dvh; overflow:hidden; }
@@ -225,15 +225,15 @@
     <pattern id="near" width="132" height="160" patternUnits="userSpaceOnUse" x="104" y="650"><use href="#seat" transform="scale(1.32)" fill="#191a2d"/><use href="#seat" transform="scale(1.32)" fill="url(#shade)"/></pattern>
   </defs>
   <symbol id="scene" viewBox="0 0 1000 800" preserveAspectRatio="xMidYMax slice">
-    <rect x="-600" width="2200" height="800" fill="url(#wall)"/>
+    <rect x="-3000" width="7000" height="800" fill="url(#wall)"/>
     <ellipse cx="500" cy="300" rx="760" ry="430" fill="url(#spill)"/>
     <rect x="190" y="124" width="620" height="349" rx="5" fill="url(#sheet)"/>
-    <rect x="-582" y="520" width="2232" height="74" fill="url(#far)"/>
-    <rect x="-600" y="574" width="2200" height="106" fill="url(#mid)"/>
-    <rect x="-652" y="650" width="2244" height="160" fill="url(#near)"/>
+    <rect x="-3000" y="520" width="7000" height="74" fill="url(#far)"/>
+    <rect x="-3000" y="574" width="7000" height="106" fill="url(#mid)"/>
+    <rect x="-3000" y="650" width="7000" height="160" fill="url(#near)"/>
     <g transform="translate(368 650) scale(1.32)"><use href="#seat" style="fill:var(--you)"/><use href="#seat" fill="url(#shade)"/></g>
     <g transform="translate(500 650) scale(1.32)"><use href="#seat" style="fill:var(--friendSeat);transition:fill .8s"/><use href="#seat" fill="url(#shade)"/></g>
-    <rect x="-600" y="690" width="2200" height="110" fill="url(#floor)"/>
+    <rect x="-3000" y="690" width="7000" height="110" fill="url(#floor)"/>
   </symbol>
   <symbol id="logo" viewBox="0 0 34 22"><circle cx="11" cy="11" r="11" style="fill:var(--you)"/><circle cx="23" cy="11" r="11" style="fill:var(--friend)"/><path d="M17 1.8a11 11 0 0 1 0 18.4 11 11 0 0 1 0-18.4Z" fill="#fff"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.3c0-1 1-1.5 1.8-1l11 7.7c.7.5.7 1.5 0 2l-11 7.7c-.8.5-1.8 0-1.8-1Z"/></symbol>
@@ -253,7 +253,7 @@
 <main>
   <div id="join">
     <div class="view">
-      <svg class="scene" viewBox="-211 0 1422 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#scene" width="1000" height="800"/><image id="onScreen" x="190" y="124" width="620" height="349" preserveAspectRatio="xMidYMid slice"/></svg>
+      <svg class="scene" viewBox="-211 0 1422 800" aria-hidden="true"><use href="#scene" width="1000" height="800"/><image id="onScreen" x="190" y="124" width="620" height="349" preserveAspectRatio="xMidYMid slice"/></svg>
       <p class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Watch Together</p>
     </div>
     <div class="lobby">
