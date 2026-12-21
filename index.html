@@ -59,8 +59,9 @@
   .lobby header p { margin-top:10px; font-size:17px; }
   .lobby section > h2 { margin-bottom:10px; }
   .joinrow { display:flex; gap:8px; }
-  #code { flex:1; min-width:0; min-height:48px; padding:0 16px; border:1px solid #6b6a82; border-radius:10px; background:var(--panel); color:var(--text); font:inherit; letter-spacing:.04em; }
-  #code::placeholder { color:#9796a8; }
+  #code, #myName { flex:1; min-width:0; min-height:48px; padding:0 16px; border:1px solid #6b6a82; border-radius:10px; background:var(--panel); color:var(--text); font:inherit; letter-spacing:.04em; }
+  #myName { width:100%; }
+  #code::placeholder, #myName::placeholder { color:#9796a8; }
   #codeError, #joinError { margin-top:10px; }
   .pick { width:100%; min-height:64px; border:1.5px dashed #6b6a82; background:none; }
   .pick:hover { border-color:var(--text); background:var(--panel); }
@@ -119,7 +120,7 @@
   #loading::before { content:''; position:absolute; left:15px; top:50%; width:16px; height:16px; margin-top:-8px; border-radius:50%; border:2.5px solid #ffffff40; border-top-color:#fff; box-sizing:border-box; animation:spin .8s linear infinite; }
   @keyframes spin { to { transform:rotate(1turn); } }
   @keyframes drop { from { transform:translateY(-10px); clip-path:inset(0 0 100% 0 round 20px); } to { clip-path:inset(0 round 20px); } }
-  #resume, #reopen { position:absolute; z-index:1; inset:0; margin:auto; width:min(290px, calc(100% - 32px)); height:60px; font-size:18px; box-shadow:0 10px 30px #000a; }
+  #resume, #reopen, #readyBtn { position:absolute; z-index:1; inset:0; margin:auto; width:min(290px, calc(100% - 32px)); height:60px; font-size:18px; box-shadow:0 10px 30px #000a; }
   #panelBtn { display:none; }
   #stage:fullscreen { aspect-ratio:auto; }
   #stage:fullscreen #topbar, #stage:fullscreen .bottom { padding-left:max(18px, env(safe-area-inset-left)); padding-right:max(12px, env(safe-area-inset-right)); }
@@ -165,6 +166,33 @@
   .switch input:checked { background:var(--you); }
   .switch input:checked::before { transform:translateX(18px); }
 
+  /* ---------- Reactions, subtitles, countdown, names ---------- */
+  #stage { container-type:inline-size; touch-action:manipulation; }
+  #bubbles { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+  #bubbles span { position:absolute; top:76%; width:1.7em; height:1.7em; margin-left:-.85em; display:grid; place-items:center; border-radius:50%; background:#0b0b12b8; box-shadow:0 0 0 3px var(--c); font-size:clamp(24px, 4.4cqw, 44px); line-height:1; animation:rise 2.6s cubic-bezier(.2,.7,.3,1) forwards; }
+  @keyframes rise { 0% { opacity:0; transform:scale(.4); } 12% { opacity:1; transform:scale(1.12); } 22% { transform:scale(1); } 75% { opacity:1; } 100% { top:16%; opacity:0; } }
+  @keyframes fade { 0%, 100% { opacity:0; } 15%, 75% { opacity:1; } }
+  #reactPop { position:absolute; right:max(10px, env(safe-area-inset-right)); bottom:calc(56px + env(safe-area-inset-bottom)); display:flex; gap:2px; padding:6px; border-radius:30px; background:#1b1b27f7; box-shadow:0 10px 30px #000a; }
+  #reactPop button { width:46px; min-height:46px; padding:0; border-radius:50%; background:none; font-size:26px; }
+  #reactPop button:hover { background:#ffffff2b; }
+  #ccBtn[aria-pressed=false] { opacity:.5; }
+  #cue { position:absolute; left:4%; right:4%; bottom:var(--lift, 6%); text-align:center; pointer-events:none; transition:bottom .2s; }
+  #stage:not(.quiet) #cue { bottom:max(var(--lift, 6%), 80px); }
+  #cue span { color:#fff; background:#000000c8; padding:.06em .35em; border-radius:4px; white-space:pre-line; -webkit-box-decoration-break:clone; box-decoration-break:clone; font-weight:600; line-height:1.45; font-size:calc(var(--size, 1) * clamp(15px, 3.4cqw, 38px)); }
+  #cue span:empty { display:none; }
+  #count { position:absolute; inset:0; margin:auto; width:max-content; height:max-content; color:#fff; font-size:clamp(72px, 22cqw, 220px); font-weight:800; line-height:1; text-shadow:0 4px 30px #000; pointer-events:none; font-variant-numeric:tabular-nums; }
+  #count.tick { animation:pop 1s cubic-bezier(.2,.8,.2,1); }
+  @keyframes pop { from { transform:scale(1.6); opacity:0; } 35% { transform:scale(1); opacity:1; } }
+  #stage.counting .transport { opacity:0; pointer-events:none; }
+  #flash { position:absolute; top:50%; translate:0 -50%; padding:10px 18px; border-radius:30px; background:#000b; color:#fff; font-weight:700; font-size:18px; pointer-events:none; opacity:0; }
+  #flash[data-at=left] { left:8%; } #flash[data-at=right] { right:8%; } #flash[data-at=mid] { left:50%; translate:-50% -50%; }
+  #flash.show { animation:flash .8s ease-out; }
+  @keyframes flash { 0%, 45% { opacity:1; } 100% { opacity:0; } }
+  .slider { display:grid; grid-template-columns:90px 1fr; align-items:center; }
+  .swatches { display:flex; flex-wrap:wrap; gap:12px; margin-top:12px; }
+  .swatches input { -webkit-appearance:none; appearance:none; width:40px; height:40px; margin:0; border-radius:50%; background:var(--c); cursor:pointer; transition:box-shadow .15s; }
+  .swatches input:checked { box-shadow:0 0 0 3px var(--ground), 0 0 0 6px var(--c); }
+
   @media (max-width:600px) and (orientation:portrait) { #mute2 { padding:0; } #stage:has(#note:not([hidden])) #live { visibility:hidden; } #mute2 span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); } }
   @media (max-width:380px) { .choices { grid-template-columns:1fr; } }
 
@@ -201,14 +229,16 @@
     .transport svg { width:32px; height:32px; }
     #play svg { width:40px; height:40px; }
     #time { font-size:16px; }
-    #soundPop { right:20px; bottom:80px; }
+    #soundPop, #reactPop { right:20px; bottom:80px; }
+    #stage:not(.quiet) #cue { bottom:max(var(--lift, 6%), 118px); }
+    #stage.counting .transport { opacity:1; pointer-events:auto; }
     #panelBtn { display:inline-flex; }
     #stage:fullscreen #panelBtn { display:none; }
     #empty p { font-size:20px; }
   }
   @media (min-width:900px) and (min-height:501px) { .deskbrand { display:flex !important; } }
   .deskbrand { display:none; }
-  @media (prefers-reduced-motion:reduce) { *, ::before, ::after { transition-duration:.01s !important; } #note { animation:none; } #loading::before { animation-duration:2.4s; } }
+  @media (prefers-reduced-motion:reduce) { *, ::before, ::after { transition-duration:.01s !important; } #note { animation:none; } #loading::before { animation-duration:2.4s; } #bubbles span { animation-name:fade; } #count.tick { animation:none; } }
 </style>
 </head>
 <body>
@@ -248,6 +278,9 @@
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="14.5" y="5" width="6" height="14" rx="1.5"/></symbol>
   <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.3"/><path d="M3.8 20.5c.4-4.3 3.7-6.8 8.2-6.8s7.8 2.5 8.2 6.8Z"/></symbol>
   <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 4.5v15M4.5 12h15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></symbol>
+  <symbol id="i-react" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="9" cy="10" r="1.3"/><circle cx="15" cy="10" r="1.3"/><path d="M8.2 14a4.4 4.4 0 0 0 7.6 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M10.5 10.2a2.6 2.6 0 1 0 0 3.6M17.5 10.2a2.6 2.6 0 1 0 0 3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.8" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 9.5v4.2l2.6 1.6M9.5 2.8h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
   <symbol id="i-ears" viewBox="0 0 24 24"><path d="M4 15v-2.5a8 8 0 0 1 16 0V15" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="2.8" y="13.5" width="5" height="7.5" rx="2"/><rect x="16.2" y="13.5" width="5" height="7.5" rx="2"/></symbol>
 </svg>
 <main>
@@ -287,6 +320,11 @@
           <label class="choice"><input type="radio" name="mode" id="modeLive"><b>Only me</b>Sent live from this device as you watch.</label>
         </div>
       </section>
+      <section id="meStep">
+        <h2>Your name and colour</h2>
+        <input id="myName" aria-label="Your name" placeholder="Your name" maxlength="24" autocomplete="nickname">
+        <div id="swatches" class="swatches" role="radiogroup" aria-label="Your colour"></div>
+      </section>
       <section>
         <button id="enter" class="go">Join and turn on microphone</button>
         <p id="joinError" class="bad" role="alert"></p>
@@ -305,7 +343,7 @@
         <div id="topbar">
           <div><p id="title"></p><span id="live">Connecting…</span></div>
           <div class="row">
-            <button id="mute2" class="ctl" aria-pressed="false"><svg class="i off" aria-hidden="true"><use href="#i-mic"/></svg><svg class="i on" aria-hidden="true"><use href="#i-micoff"/></svg><span>Mute me</span></button>
+            <button id="mute2" class="ctl" aria-pressed="false" title="Mute me (M)"><svg class="i off" aria-hidden="true"><use href="#i-mic"/></svg><svg class="i on" aria-hidden="true"><use href="#i-micoff"/></svg><span>Mute me</span></button>
             <button id="panelBtn" class="ctl" aria-label="Show or hide the room panel" aria-expanded="true"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button>
           </div>
         </div>
@@ -313,28 +351,36 @@
           <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Movie position" disabled>
           <div class="row">
             <div class="transport">
-              <button id="back" class="ctl" aria-label="Back 10 seconds" disabled><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button>
-              <button id="play" class="ctl" disabled><svg class="i off" aria-hidden="true"><use href="#i-play"/></svg><svg class="i on" aria-hidden="true"><use href="#i-pause"/></svg><span class="vh">Play</span></button>
-              <button id="fwd" class="ctl" aria-label="Forward 10 seconds" disabled><svg class="i" aria-hidden="true"><use href="#i-fwd"/></svg></button>
+              <button id="back" class="ctl" aria-label="Back 10 seconds" title="Back 10 seconds (←)" disabled><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button>
+              <button id="play" class="ctl" title="Play or pause (Space)" disabled><svg class="i off" aria-hidden="true"><use href="#i-play"/></svg><svg class="i on" aria-hidden="true"><use href="#i-pause"/></svg><span class="vh">Play</span></button>
+              <button id="fwd" class="ctl" aria-label="Forward 10 seconds" title="Forward 10 seconds (→)" disabled><svg class="i" aria-hidden="true"><use href="#i-fwd"/></svg></button>
             </div>
             <span id="time">0:00</span>
+            <button id="ccBtn" class="ctl" aria-label="Subtitles" aria-pressed="true" title="Subtitles (C)" hidden><svg class="i" aria-hidden="true"><use href="#i-cc"/></svg></button>
+            <button id="reactBtn" class="ctl" aria-label="React" aria-expanded="false" title="React (1 to 6)"><svg class="i" aria-hidden="true"><use href="#i-react"/></svg></button>
             <button id="soundBtn" class="ctl" aria-label="Volume" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg></button>
-            <button id="full" class="ctl" aria-label="Full screen"><svg class="i off" aria-hidden="true"><use href="#i-full"/></svg><svg class="i on" aria-hidden="true"><use href="#i-exit"/></svg><span class="vh">Full</span></button>
+            <button id="full" class="ctl" aria-label="Full screen" title="Full screen (F)"><svg class="i off" aria-hidden="true"><use href="#i-full"/></svg><svg class="i on" aria-hidden="true"><use href="#i-exit"/></svg><span class="vh">Full</span></button>
           </div>
         </div>
         <div id="soundPop" hidden>
           <label>Movie<input id="movieVol" type="range" min="0" max="1" step="0.01" value="0.7"></label>
           <label>Friend's voice<input id="voiceVol" type="range" min="0" max="1" step="0.01" value="1"></label>
         </div>
+        <div id="reactPop" hidden></div>
       </div>
       <p id="note" role="status" hidden></p>
       <p id="loading" hidden>Loading…</p>
+      <div id="bubbles" aria-hidden="true"></div>
+      <p id="cue"><span></span></p>
+      <p id="count" aria-live="assertive" hidden></p>
+      <p id="flash" aria-hidden="true"></p>
+      <button id="readyBtn" class="go" hidden>I'm ready</button>
     </div>
     <div id="side">
       <section>
         <div class="people">
-          <div class="person" id="youTile"><div class="face"><svg class="i" aria-hidden="true"><use href="#i-person"/></svg></div><div><b>You</b><span id="youText"></span></div></div>
-          <div class="person" id="friendTile"><div class="face"><svg class="i" aria-hidden="true"><use href="#i-person"/></svg></div><div><b>Friend</b><span id="friendText"></span></div></div>
+          <div class="person" id="youTile"><div class="face"><svg class="i" aria-hidden="true"><use href="#i-person"/></svg></div><div><b id="youName">You</b><span id="youText"></span></div></div>
+          <div class="person" id="friendTile"><div class="face"><svg class="i" aria-hidden="true"><use href="#i-person"/></svg></div><div><b id="friendName">Friend</b><span id="friendText"></span></div></div>
         </div>
         <p id="status" role="status">Connecting…</p>
         <p id="net"></p>
@@ -343,6 +389,8 @@
         <div class="actions">
           <button id="mute" aria-pressed="false"><svg class="i off" aria-hidden="true"><use href="#i-mic"/></svg><svg class="i on" aria-hidden="true"><use href="#i-micoff"/></svg><span>Mute me</span></button>
           <label class="file"><svg class="i" aria-hidden="true"><use href="#i-add"/></svg><span>Add movies</span><input id="repick" type="file" multiple accept="video/*,.mkv"></label>
+          <button id="countBtn" disabled><svg class="i" aria-hidden="true"><use href="#i-timer"/></svg><span>Countdown</span></button>
+          <label class="file"><svg class="i" aria-hidden="true"><use href="#i-cc"/></svg><span>Add subtitles</span><input id="subPick" type="file" accept=".srt,.vtt"></label>
         </div>
       </section>
       <section id="listPanel" hidden>
@@ -353,6 +401,12 @@
         <h2>Sound</h2>
         <label class="switch"><span>Lower the movie while your friend talks</span><input id="duck" type="checkbox" role="switch" checked></label>
         <label class="switch"><span>Turn off echo removal<small>Try this if the movie sounds thin or muffled. Headphones only.</small></span><input id="raw" type="checkbox" role="switch"></label>
+      </section>
+      <section id="subsPanel" hidden>
+        <h2>Subtitles</h2>
+        <label class="switch"><span>Show subtitles</span><input id="subsOn" type="checkbox" role="switch" checked></label>
+        <label class="slider">Size<input id="subSize" type="range" min="0.6" max="1.8" step="0.1" value="1"></label>
+        <label class="slider">Height<input id="subLift" type="range" min="2" max="60" step="1" value="6"></label>
       </section>
     </div>
   </div>
@@ -407,6 +461,8 @@ addEventListener('hashchange', () => location.reload());
 // wait: play was pressed, and the streaming side will start both phones once enough is loaded.
 let S = { rev: 0, playing: false, wait: false, pos: 0, at: 0, mine: true };
 let synced = false;   // has this page shared a position with the friend since it loaded?
+let pal = { who: '', colour: null, muted: false }; // what the friend told us about themselves
+let meReady = false, theyReady = false;            // who tapped Countdown
 let away = false;     // paused because the friend dropped out: carry on when they are back
 let offset = 0;       // friend's clock minus mine, in ms
 let samples = [];     // recent [round trip, offset] pairs
@@ -442,13 +498,13 @@ function lose() {
 const connected = () => !!link?.open && lastSeen > 0 && !quiet();
 const bothReady = () => connected() && v.readyState >= 1 && (streaming() || (!!file && !!friend?.stream));
 
-function change(play, pos, ready = false, act = '') {
+function change(play, pos, ready = false, act = '', lead = 300) {
   if (act) saidUntil = 0; // what the friend did before this no longer fits
-  away = false;
+  away = false; meReady = theyReady = false;
   pos = Math.max(0, Math.min(pos, v.duration || Infinity));
   const wait = play && !ready && (!!remote || streaming()), playing = play && !wait;
   // Starting slightly in the future lets both phones begin at the same moment.
-  S = { rev: S.rev + 1, playing, wait, pos, at: Date.now() + (playing ? 300 : 0), mine: true };
+  S = { rev: S.rev + 1, playing, wait, pos, at: Date.now() + (playing ? lead : 0), mine: true, count: act === 'count' };
   sendState(act);
   lastSeek = 0;
   follow();
@@ -491,6 +547,7 @@ function follow() {
   if (t >= v.duration) { if (!v.ended && Math.abs(drift) > 0.6) seekTo(t); return; }
   const wait = startedAt() - Date.now();
   if (wait > 0) {
+    if (S.count && !v.paused) { ourPause = true; v.pause(); }
     if (Math.abs(drift) > 0.05) seekTo(t);
     setTimeout(follow, wait);
     return;
@@ -576,6 +633,7 @@ function lost() {
   busy = !lastSeen && !synced;
   const met = lastSeen > 0;
   if (met) { lose(); patience = Date.now() + 12000; }
+  meReady = theyReady = false;
   hangUp();
   retry(met ? 12000 : busy ? 3000 : Math.max(500, patience - Date.now()));
   render();
@@ -675,7 +733,7 @@ function use(c) {
   const begin = () => {
     if (c !== link) return;
     for (let i = 0; i < 5; i++) setTimeout(ping, i * 150);
-    sendInfo();
+    sendInfo(); sendMe();
     if (!invited && file) sendPick();
     sendState(); render();
     if (!isHost) hear(peer.call(c.peer, mic));
@@ -702,8 +760,9 @@ function hear(c) {
 }
 
 const send = m => { if (link?.open) link.send(m); };
-const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(ahead(), 1e6) : -1, stalls, received });
-const sendState = (act = '') => send({ type: 'state', act, rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt(), seen: synced });
+const isMuted = () => $('mute').getAttribute('aria-pressed') === 'true';
+const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(ahead(), 1e6) : -1, stalls, received, muted: isMuted() });
+const sendState = (act = '') => send({ type: 'state', act, rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt(), seen: synced, count: S.count === true });
 const sendInfo = () => send({ type: 'info', duration: v.duration || 0, key: myKey, live: invited ? null : live, name: file?.name || '', stream: file && v.duration
   ? { tag, size: file.size, type: file.type, id: `${file.size}-${file.lastModified}` } : null });
 
@@ -715,12 +774,19 @@ function receive(m) {
     send({ type: 'pong', t: m.t, now: Date.now() });
     if (friend && num(m.ahead) && num(m.stalls)) { friend.ahead = m.ahead; friend.stalls = m.stalls; }
     if (num(m.received)) landed = [...landed, [Date.now(), m.received]].slice(-4);
+    if (typeof m.muted === 'boolean' && m.muted !== pal.muted) { pal.muted = m.muted; render(); }
   }
+  if (m.type === 'me') {
+    pal = { ...pal, who: String(m.who || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24), colour: colourOf(m.colour) };
+    paint(); render();
+  }
+  if (m.type === 'react' && Number.isInteger(m.i) && EMOJI[m.i] && performance.now() - reactedAt > 100) { reactedAt = performance.now(); bubble(m.i, false); }
+  if (m.type === 'ready' && typeof m.on === 'boolean') { theyReady = m.on; render(); }
   if (m.type === 'pick' && typeof m.name === 'string' && num(m.size)) { // the friend switched movies: follow with our copy
     savePlace();
     wanted = { name: m.name.slice(0, 200), size: m.size };
     const mine = findWanted();
-    if (mine) { if (mine !== file) { load(mine); say(`Your friend chose ${wanted.name}`); } }
+    if (mine) { if (mine !== file) { load(mine); say(`${them()} chose ${wanted.name}`); } }
     else if (live && file) { // we lack this one, so receive it live
       file = null; sendInfo(); renderList();
       if (friend?.stream && friend.name === wanted.name) openRemote(friend.stream, friend.duration);
@@ -754,7 +820,8 @@ function receive(m) {
     if (!follows) return;
     away = away && !m.playing && m.rev === S.rev;
     if (typeof m.act === 'string' && Object.hasOwn(DID, m.act)) say(DID[m.act](clock(m.pos)));
-    S = { rev: m.rev, playing: m.playing, wait: m.wait === true && !m.playing, pos: Math.max(0, m.pos), at: m.at, mine: false };
+    S = { rev: m.rev, playing: m.playing, wait: m.wait === true && !m.playing, pos: Math.max(0, m.pos), at: m.at, mine: false, count: m.count === true };
+    meReady = theyReady = false;
     lastSeek = 0;
     follow();
   }
@@ -875,6 +942,7 @@ async function openRemote(x, duration) {
   if (r !== remote) return;
   warn('file', ''); warn('sound', ''); retries = 0;
   v.src = r.src;
+  restoreSubs();
 }
 function closeRemote() {
   remote = null; blockAt = 0; stalls = 0; need = 3;
@@ -1024,12 +1092,12 @@ const clock = s => {
 };
 // What the friend just did, shown on the picture for a moment.
 const DID = {
-  play: () => 'Your friend pressed Play',
-  pause: () => 'Your friend paused',
-  held: () => "Paused: your friend's device was interrupted",
-  back: () => 'Your friend went back 10 seconds',
-  fwd: () => 'Your friend skipped 10 seconds',
-  seek: t => `Your friend moved to ${t}`,
+  play: () => `${them()} pressed Play`,
+  pause: () => `${them()} paused`,
+  held: () => `Paused: ${them(false)}'s device was interrupted`,
+  back: () => `${them()} went back 10 seconds`,
+  fwd: () => `${them()} skipped 10 seconds`,
+  seek: t => `${them()} moved to ${t}`,
 };
 let said = '', saidUntil = 0;
 function say(text) { said = text; saidUntil = Date.now() + 3500; render(); }
@@ -1080,11 +1148,14 @@ let dragging = false;
 function render() {
   const on = connected(), lost = synced && !on;
   const note = lost ? `Reconnecting…${going() ? '' : ` Paused at ${clock(S.pos)}`}`
-    : away ? 'Waiting for your friend to open the movie' : Date.now() < saidUntil ? said : '';
+    : away ? 'Waiting for your friend to open the movie'
+    : meReady && on ? `Waiting for ${them(false)} to tap I'm ready`
+    : theyReady && on && !going() ? `${them()} wants to start with a 3‑2‑1`
+    : Date.now() < saidUntil ? said : '';
   if ($('note').textContent !== note) $('note').textContent = note;
   $('note').hidden = !note;
   const muted = $('mute').getAttribute('aria-pressed') === 'true' ? ' · You are muted' : '';
-  $('live').textContent = (on ? 'Connected' : lost ? 'Reconnecting…' : isHost ? 'Waiting for your friend' : 'Connecting…') + muted;
+  $('live').textContent = (on ? 'Connected' : lost ? 'Reconnecting…' : isHost ? 'Waiting for your friend' : 'Connecting…') + muted + (on && pal.muted ? ` · ${them()} is muted` : '');
   const text = lost && blocked < 2
     ? `Connection lost. ${going() ? 'Reconnecting…' : `Paused at ${clock(S.pos)}. It carries on by itself when your friend is back.`}`
     : on
@@ -1114,7 +1185,11 @@ function render() {
   $('empty').hidden = !!(file || remote);
   $('emptyText').textContent = invited && live ? "Your friend's movie opens here" : 'Add a movie and it opens here';
   $('youText').textContent = muted ? 'Muted' : 'Microphone on';
-  $('friendText').textContent = on ? 'Here' : lost ? 'Reconnecting…' : 'Not here yet';
+  $('friendText').textContent = on ? (pal.muted ? 'Muted' : 'Here') : lost ? 'Reconnecting…' : 'Not here yet';
+  const askable = on && !going() && !!(file || remote);
+  $('countBtn').disabled = !askable;
+  label('countBtn', meReady ? 'Cancel 3‑2‑1' : theyReady ? "I'm ready" : 'Countdown');
+  $('readyBtn').hidden = !(askable && theyReady && !meReady);
   $('invite').classList.toggle('go', !on);
   $('time').textContent = `${clock(dragging ? $('seek').value : v.currentTime)} / ${clock(v.duration)}`;
 }
@@ -1168,7 +1243,7 @@ function load(f) {
   if (!synced && S.rev === 0) S.pos = savedPlace(f);
   sessionStorage.movie = f.name; warn('again', ''); $('reopen').hidden = true;
   v.src = url = URL.createObjectURL(f);
-  renderList(); checkFiles();
+  restoreSubs(); renderList(); checkFiles();
 }
 
 // Chrome can keep a link to the chosen files, so a reload opens them again without choosing.
@@ -1248,6 +1323,7 @@ async function join() {
     return;
   }
   sessionStorage.joined = room;
+  $('side').append($('meStep')); // name and colour can still change in the room
   $('join').hidden = true; $('room').hidden = false;
   keepAwake(); connect();
 }
@@ -1273,7 +1349,7 @@ v.volume = 0.7;
 $('mute').onclick = $('mute2').onclick = () => {
   const muted = $('mute').getAttribute('aria-pressed') !== 'true';
   mic.getAudioTracks()[0].enabled = !muted;
-  showMuted(muted); render();
+  showMuted(muted); render(); ping(); // tell the friend at once
 };
 function showMuted(muted) {
   sessionStorage.muted = muted;
@@ -1300,10 +1376,17 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 $('panelBtn').onclick = () => $('panelBtn').setAttribute('aria-expanded', !$('room').classList.toggle('alone'));
-function showSound(open) { $('soundPop').hidden = !open; $('soundBtn').setAttribute('aria-expanded', open); }
-$('soundBtn').onclick = () => showSound($('soundPop').hidden);
-addEventListener('pointerdown', e => { if (!e.target.closest?.('#soundPop, #soundBtn')) showSound(false); });
-addEventListener('keydown', e => { if (e.key === 'Escape') showSound(false); });
+function showPop(which) { // the volume or the reactions, never both
+  for (const [pop, btn] of [['soundPop', 'soundBtn'], ['reactPop', 'reactBtn']]) { $(pop).hidden = pop !== which; $(btn).setAttribute('aria-expanded', pop === which); }
+}
+$('soundBtn').onclick = () => showPop($('soundPop').hidden ? 'soundPop' : null);
+$('reactBtn').onclick = () => showPop($('reactPop').hidden ? 'reactPop' : null);
+let popWasOpen = false;
+addEventListener('pointerdown', e => {
+  popWasOpen = !$('soundPop').hidden || !$('reactPop').hidden;
+  if (!e.target.closest?.('#soundPop, #soundBtn, #reactPop, #reactBtn')) showPop(null);
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') showPop(null); });
 
 let hideTimer;
 function showControls(e) {
@@ -1311,11 +1394,154 @@ function showControls(e) {
   if (e.type === 'pointerdown' && getComputedStyle($('controls')).pointerEvents === 'none') $('stage').classList.add('waking');
   $('stage').classList.remove('quiet');
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(() => { if (S.playing && !v.paused && $('soundPop').hidden) $('stage').classList.add('quiet'); }, 3500);
+  hideTimer = setTimeout(() => { if (S.playing && !v.paused && $('soundPop').hidden && $('reactPop').hidden) $('stage').classList.add('quiet'); }, 3500);
 }
 for (const e of ['pointerdown', 'pointermove', 'focusin']) $('stage').addEventListener(e, showControls);
 v.addEventListener('playing', showControls);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => $('stage').classList.remove('waking'), 400));
+// ---------- Names and colours: each person picks their own, and both screens show them ----------
+const PALETTE = ['#ff8f61', '#7cc9ff', '#5fe0a6', '#ffd166', '#c9a7ff', '#ff8fbf'], COLOURS = ['Coral', 'Sky', 'Mint', 'Yellow', 'Lilac', 'Pink'];
+const stored = k => { try { return localStorage[k]; } catch {} };
+const store = (k, x) => { try { localStorage[k] = x; } catch {} };
+const colourOf = i => Number.isInteger(i) && i >= 0 && i < PALETTE.length ? i : null;
+const myColour = () => colourOf(+stored('colour')) ?? (invited ? 1 : 0); // the guest starts blue, so the two differ
+const myName = () => (stored('who') || '').trim();
+const them = (start = true) => pal.who || (start ? 'Your friend' : 'your friend');
+const sendMe = () => send({ type: 'me', who: myName(), colour: myColour() });
+function paint() {
+  const a = myColour();
+  let b = pal.colour ?? (invited ? 0 : 1);
+  if (b === a) b = a ? 0 : 1; // never the same colour twice on one screen
+  document.documentElement.style.setProperty('--you', PALETTE[a]);
+  document.documentElement.style.setProperty('--friend', PALETTE[b]);
+  $('youName').textContent = myName() || 'You';
+  $('friendName').textContent = pal.who || 'Friend';
+  $('swatches').children[a].checked = true;
+}
+$('swatches').append(...PALETTE.map((c, i) => {
+  const r = document.createElement('input');
+  Object.assign(r, { type: 'radio', name: 'colour', onchange: () => { store('colour', i); paint(); sendMe(); } });
+  r.style.setProperty('--c', c); r.setAttribute('aria-label', COLOURS[i]);
+  return r;
+}));
+$('myName').value = myName();
+$('myName').oninput = () => { store('who', $('myName').value.trim()); paint(); sendMe(); };
+paint();
+
+// ---------- Reactions: float up over the picture on both screens, in the sender's colour ----------
+const EMOJI = ['😂', '😮', '😢', '😱', '❤️', '👏'], FEELS = ['Funny', 'Wow', 'Sad', 'Scary', 'Love it', 'Applause'];
+let reactedAt = 0;
+$('reactPop').append(...EMOJI.map((x, i) => {
+  const b = document.createElement('button');
+  b.textContent = x; b.title = `${FEELS[i]} (${i + 1})`; b.setAttribute('aria-label', FEELS[i]);
+  b.onclick = () => react(i);
+  return b;
+}));
+function react(i) { send({ type: 'react', i }); bubble(i, true); }
+function bubble(i, mine) {
+  const b = document.createElement('span'), box = $('bubbles');
+  b.textContent = EMOJI[i];
+  b.style.left = `${(mine ? 6 : 54) + Math.random() * 40}%`; // yours rise on your seat's side, your friend's on theirs
+  b.style.setProperty('--c', mine ? 'var(--you)' : 'var(--friend)');
+  b.onanimationend = () => b.remove();
+  if (box.childElementCount >= 24) box.firstChild.remove();
+  box.append(b);
+}
+
+// ---------- Keys on a computer, double-tap on a phone ----------
+function flash(text, at) {
+  const f = $('flash');
+  f.textContent = text; f.dataset.at = at;
+  f.classList.remove('show'); void f.offsetWidth; f.classList.add('show');
+}
+function press(what) {
+  const b = $({ play: 'play', back: 'back', fwd: 'fwd', full: 'full', mute: 'mute', cc: 'ccBtn' }[what]);
+  if (b.disabled || b.hidden) return;
+  b.click();
+  if (what === 'back') flash('−10 s', 'left');
+  if (what === 'fwd') flash('+10 s', 'right');
+  if (what === 'play') flash(going() ? 'Play' : 'Paused', 'mid');
+}
+const KEYS = { ' ': 'play', k: 'play', arrowleft: 'back', j: 'back', arrowright: 'fwd', l: 'fwd', f: 'full', m: 'mute', c: 'cc' };
+addEventListener('keydown', e => {
+  const t = e.target, k = e.key.toLowerCase();
+  if ($('room').hidden || e.ctrlKey || e.metaKey || e.altKey || t.closest?.('textarea, select, input:not([type=range], [type=radio], [type=checkbox], [type=file])')) return;
+  if ((k === ' ' || k === 'enter') && t.closest?.('button, label, input')) return; // the focused control takes it
+  if (k.startsWith('arrow') && t.closest?.('input')) return;
+  if (KEYS[k]) { e.preventDefault(); press(KEYS[k]); showControls(e); }
+  else if (/^[1-6]$/.test(k)) react(k - 1);
+});
+let lastTap = 0, lastX = 0, clickTimer;
+$('stage').addEventListener('pointerup', e => {
+  if (e.button !== 0 || popWasOpen || !$('empty').hidden || e.target.closest('button, input, label, .bottom, #topbar, #soundPop, #reactPop')) return;
+  const now = performance.now(), double = now - lastTap < 300 && Math.abs(e.clientX - lastX) < 80;
+  lastTap = double ? 0 : now; lastX = e.clientX;
+  if (e.pointerType === 'mouse') { // a click plays or pauses, a double click fills the screen
+    clearTimeout(clickTimer);
+    if (double) press('full'); else clickTimer = setTimeout(() => press('play'), 250);
+    return;
+  }
+  if (!double) return; // one tap only shows the controls
+  const r = $('stage').getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+  press(x < 0.4 ? 'back' : x > 0.6 ? 'fwd' : 'play');
+});
+
+// ---------- Subtitles from a file: drawn by the page, so their size and height can be set ----------
+let subs = null;
+const subsKey = () => file ? 'subs:' + placeKey(file) : remote && friend?.name ? 'subs:live:' + friend.name : '';
+const BAD_SUBS = 'That subtitle file has no lines this page can read. Choose an .srt or .vtt file.';
+function showSubs(vtt) {
+  subs?.remove(); subs = null; showCue();
+  $('ccBtn').hidden = $('subsPanel').hidden = !vtt;
+  if (!vtt) return;
+  const t = subs = document.createElement('track'), src = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+  t.kind = 'subtitles'; t.src = src;
+  t.onload = () => { URL.revokeObjectURL(src); if (!t.track.cues?.length) warn('subs', BAD_SUBS); showCue(); };
+  t.onerror = () => warn('subs', BAD_SUBS);
+  v.append(t);
+  t.track.mode = 'hidden';
+  t.track.oncuechange = showCue;
+}
+function showCue() {
+  const text = subs && $('subsOn').checked ? [...subs.track.activeCues || []].map(c => c.text.replace(/<[^>]*>/g, '')).join('\n') : '';
+  if ($('cue').firstElementChild.textContent !== text) $('cue').firstElementChild.textContent = text;
+}
+function restoreSubs() { warn('subs', ''); showSubs(stored(subsKey()) || ''); } // each movie keeps its own on this device
+$('subPick').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (!subsKey()) return warn('subs', 'Choose the movie first, then its subtitles.');
+  const bytes = await f.arrayBuffer();
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-1252').decode(bytes); } // older .srt files
+  text = text.replace(/\r\n?/g, '\n').trim();
+  if (!text.startsWith('WEBVTT')) text = 'WEBVTT\n\n' + text.replace(/(\d+:\d\d:\d\d),(\d{3})/g, '$1.$2'); // .srt has a comma before the milliseconds
+  store(subsKey(), text);
+  warn('subs', ''); $('subsOn').checked = true; ccState(); showSubs(text);
+};
+const ccState = () => { $('ccBtn').setAttribute('aria-pressed', $('subsOn').checked); showCue(); };
+$('subsOn').onchange = ccState;
+$('ccBtn').onclick = () => { $('subsOn').checked = !$('subsOn').checked; ccState(); };
+for (const [id, prop, unit] of [['subSize', '--size', ''], ['subLift', '--lift', '%']]) {
+  const e = $(id), set = () => { $('stage').style.setProperty(prop, e.value + unit); fill(id); store(id, e.value); };
+  e.value = stored(id) ?? e.value; e.oninput = set; set();
+}
+
+// ---------- Countdown: both tap, then both see the countdown and start at the same moment ----------
+function ready(on) {
+  meReady = on;
+  send({ type: 'ready', on });
+  if (on && theyReady) change(true, v.ended ? 0 : S.wait ? S.pos : here(), false, 'count', 3000);
+  render();
+}
+$('countBtn').onclick = () => ready(!meReady);
+$('readyBtn').onclick = () => ready(true);
+setInterval(() => {
+  const n = S.count && S.playing ? Math.min(3, Math.ceil((startedAt() - Date.now()) / 1000)) : 0, text = n > 0 ? String(n) : '', c = $('count');
+  if (c.textContent !== text) { c.textContent = text; c.classList.remove('tick'); void c.offsetWidth; c.classList.add('tick'); }
+  c.hidden = !text; $('stage').classList.toggle('counting', !!text);
+}, 100);
 </script>
 </body>
 </html>
