@@ -784,6 +784,7 @@ function receive(m) {
   if (m.type === 'react' && Number.isInteger(m.i) && EMOJI[m.i] && performance.now() - reactedAt > 100) { reactedAt = performance.now(); bubble(m.i, false); }
   if (m.type === 'ready' && typeof m.on === 'boolean') { theyReady = m.on; render(); }
   if (m.type === 'subs') takeSubs(m);
+  if (m.type === 'shift') takeShift(m);
   if (m.type === 'pick' && typeof m.name === 'string' && num(m.size)) { // the friend switched movies: follow with our copy
     savePlace();
     wanted = { name: m.name.slice(0, 200), size: m.size };
@@ -1513,15 +1514,18 @@ function showCue() { // worked out from the position: Chrome leaves its own list
 }
 function restoreSubs() { warn('subs', ''); showSubs(stored(subsKey()) || ''); sendSubs(false); } // each movie keeps its own on this device
 // The friend gets them too. added: just chosen, so they replace the friend's own; otherwise only fill a gap.
+const onScreen = () => file || (remote && { name: friend.name, size: remote.size });
+const subsKeys = m => ['subs:' + `place:${m.name}:${m.size}`, 'subs:live:' + m.name]; // as this device names them for its own copy, or for one sent live
+const okMovie = m => typeof m.name === 'string' && Number.isFinite(m.size);
 function sendSubs(added) {
-  const text = subsKey() && stored(subsKey()), movie = file || (remote && { name: friend.name, size: remote.size });
-  if (text && movie) send({ type: 'subs', name: movie.name, size: movie.size, text, added });
+  const text = subsKey() && stored(subsKey()), movie = onScreen();
+  if (text && movie) send({ type: 'subs', name: movie.name, size: movie.size, text, added, shift: +stored(subsKey() + ':shift') || 0 });
 }
 function takeSubs(m) {
-  if (typeof m.name !== 'string' || !Number.isFinite(m.size) || typeof m.text !== 'string' || !m.text.startsWith('WEBVTT') || m.text.length > 2e6) return;
-  const keys = ['subs:' + `place:${m.name}:${m.size}`, 'subs:live:' + m.name]; // as this device names them for its own copy, or for one sent live
+  if (!okMovie(m) || typeof m.text !== 'string' || !m.text.startsWith('WEBVTT') || m.text.length > 2e6) return;
+  const keys = subsKeys(m), shift = Math.abs(m.shift) <= 10 ? m.shift : 0;
   if (!m.added && keys.some(stored)) return;
-  for (const k of keys) { store(k, m.text); if (m.added) store(k + ':shift', 0); } // a new file has its own timing
+  for (const k of keys) { store(k, m.text); store(k + ':shift', shift); } // the sender's timing comes with them
   if (!keys.includes(subsKey())) return; // kept for when this movie is opened
   warn('subs', ''); showSubs(m.text);
   if (m.added) say(`${them()} added subtitles. Tap CC to hide them.`);
@@ -1546,7 +1550,18 @@ function showShift() {
   $('subShift').setAttribute('aria-valuetext', $('subShiftOut').textContent);
   fill('subShift'); showCue();
 }
-$('subShift').oninput = () => { if (subsKey()) store(subsKey() + ':shift', $('subShift').value); showShift(); };
+$('subShift').oninput = () => {
+  if (subsKey()) store(subsKey() + ':shift', $('subShift').value);
+  showShift();
+  const movie = onScreen();
+  if (movie) send({ type: 'shift', name: movie.name, size: movie.size, x: +$('subShift').value });
+};
+function takeShift(m) { // the friend moved the timing: same subtitles, same movie, so the same fix
+  if (!okMovie(m) || !(Math.abs(m.x) <= 10)) return;
+  const keys = subsKeys(m);
+  for (const k of keys) store(k + ':shift', m.x);
+  if (keys.includes(subsKey())) { $('subShift').value = m.x; showShift(); }
+}
 const ccState = () => { $('ccBtn').setAttribute('aria-pressed', $('subsOn').checked); showCue(); };
 $('subsOn').onchange = ccState;
 $('ccBtn').onclick = () => { $('subsOn').checked = !$('subsOn').checked; ccState(); };
