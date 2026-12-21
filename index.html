@@ -734,7 +734,7 @@ function use(c) {
   const begin = () => {
     if (c !== link) return;
     for (let i = 0; i < 5; i++) setTimeout(ping, i * 150);
-    sendInfo(); sendMe(); sendSubs(false);
+    sendInfo(); sendMe(); sendSubs(false); sendShift();
     if (!invited && file) sendPick();
     sendState(); render();
     if (!isHost) hear(peer.call(c.peer, mic));
@@ -1512,20 +1512,20 @@ function showCue() { // worked out from the position: Chrome leaves its own list
   const text = on.map(c => c.text.replace(/<[^>]*>/g, '')).join('\n');
   if ($('cue').firstElementChild.textContent !== text) $('cue').firstElementChild.textContent = text;
 }
-function restoreSubs() { warn('subs', ''); showSubs(stored(subsKey()) || ''); sendSubs(false); } // each movie keeps its own on this device
+function restoreSubs() { warn('subs', ''); showSubs(stored(subsKey()) || ''); sendSubs(false); sendShift(); } // each movie keeps its own on this device
 // The friend gets them too. added: just chosen, so they replace the friend's own; otherwise only fill a gap.
 const onScreen = () => file || (remote && { name: friend.name, size: remote.size });
 const subsKeys = m => ['subs:' + `place:${m.name}:${m.size}`, 'subs:live:' + m.name]; // as this device names them for its own copy, or for one sent live
 const okMovie = m => typeof m.name === 'string' && Number.isFinite(m.size);
 function sendSubs(added) {
   const text = subsKey() && stored(subsKey()), movie = onScreen();
-  if (text && movie) send({ type: 'subs', name: movie.name, size: movie.size, text, added, shift: +stored(subsKey() + ':shift') || 0 });
+  if (text && movie) send({ type: 'subs', name: movie.name, size: movie.size, text, added, shift: +stored(subsKey() + ':shift') || 0, shiftAt: +stored(subsKey() + ':shiftAt') || 0 });
 }
 function takeSubs(m) {
   if (!okMovie(m) || typeof m.text !== 'string' || !m.text.startsWith('WEBVTT') || m.text.length > 2e6) return;
   const keys = subsKeys(m), shift = Math.abs(m.shift) <= 10 ? m.shift : 0;
   if (!m.added && keys.some(stored)) return;
-  for (const k of keys) { store(k, m.text); store(k + ':shift', shift); } // the sender's timing comes with them
+  for (const k of keys) { store(k, m.text); setShift(k, shift, +m.shiftAt || 0); } // the sender's timing comes with them
   if (!keys.includes(subsKey())) return; // kept for when this movie is opened
   warn('subs', ''); showSubs(m.text);
   if (m.added) say(`${them()} added subtitles. Tap CC to hide them.`);
@@ -1540,7 +1540,7 @@ $('subPick').onchange = async e => {
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-1252').decode(bytes); } // older .srt files
   text = text.replace(/\r\n?/g, '\n').trim();
   if (!text.startsWith('WEBVTT')) text = 'WEBVTT\n\n' + text.replace(/(\d+:\d\d:\d\d),(\d{3})/g, '$1.$2'); // .srt has a comma before the milliseconds
-  store(subsKey(), text); store(subsKey() + ':shift', 0);
+  store(subsKey(), text); setShift(subsKey(), 0);
   warn('subs', ''); $('subsOn').checked = true; ccState(); showSubs(text); sendSubs(true);
 };
 // Timing: moves this device's subtitles against the movie, kept per movie.
@@ -1551,15 +1551,20 @@ function showShift() {
   fill('subShift'); showCue();
 }
 $('subShift').oninput = () => {
-  if (subsKey()) store(subsKey() + ':shift', $('subShift').value);
-  showShift();
-  const movie = onScreen();
-  if (movie) send({ type: 'shift', name: movie.name, size: movie.size, x: +$('subShift').value });
+  if (subsKey()) setShift(subsKey(), $('subShift').value);
+  showShift(); sendShift();
 };
+// Each timing keeps when it was set, so on joining the newer one wins on both sides instead of the two swapping.
+function setShift(k, x, at = Date.now()) { store(k + ':shift', x); store(k + ':shiftAt', at); }
+function sendShift() {
+  const k = subsKey(), movie = onScreen(), at = +stored(k + ':shiftAt') || 0;
+  if (k && movie && at) send({ type: 'shift', name: movie.name, size: movie.size, x: +stored(k + ':shift') || 0, at });
+}
 function takeShift(m) { // the friend moved the timing: same subtitles, same movie, so the same fix
-  if (!okMovie(m) || !(Math.abs(m.x) <= 10)) return;
+  if (!okMovie(m) || !(Math.abs(m.x) <= 10) || !Number.isFinite(m.at)) return;
   const keys = subsKeys(m);
-  for (const k of keys) store(k + ':shift', m.x);
+  if (m.at <= Math.max(...keys.map(k => +stored(k + ':shiftAt') || 0))) return; // ours is as new or newer
+  for (const k of keys) setShift(k, m.x, m.at);
   if (keys.includes(subsKey())) { $('subShift').value = m.x; showShift(); }
 }
 const ccState = () => { $('ccBtn').setAttribute('aria-pressed', $('subsOn').checked); showCue(); };
