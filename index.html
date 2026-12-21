@@ -733,7 +733,7 @@ function use(c) {
   const begin = () => {
     if (c !== link) return;
     for (let i = 0; i < 5; i++) setTimeout(ping, i * 150);
-    sendInfo(); sendMe();
+    sendInfo(); sendMe(); sendSubs(false);
     if (!invited && file) sendPick();
     sendState(); render();
     if (!isHost) hear(peer.call(c.peer, mic));
@@ -782,6 +782,7 @@ function receive(m) {
   }
   if (m.type === 'react' && Number.isInteger(m.i) && EMOJI[m.i] && performance.now() - reactedAt > 100) { reactedAt = performance.now(); bubble(m.i, false); }
   if (m.type === 'ready' && typeof m.on === 'boolean') { theyReady = m.on; render(); }
+  if (m.type === 'subs') takeSubs(m);
   if (m.type === 'pick' && typeof m.name === 'string' && num(m.size)) { // the friend switched movies: follow with our copy
     savePlace();
     wanted = { name: m.name.slice(0, 200), size: m.size };
@@ -1506,7 +1507,21 @@ function showCue() {
   const text = subs && $('subsOn').checked ? [...subs.track.activeCues || []].map(c => c.text.replace(/<[^>]*>/g, '')).join('\n') : '';
   if ($('cue').firstElementChild.textContent !== text) $('cue').firstElementChild.textContent = text;
 }
-function restoreSubs() { warn('subs', ''); showSubs(stored(subsKey()) || ''); } // each movie keeps its own on this device
+function restoreSubs() { warn('subs', ''); showSubs(stored(subsKey()) || ''); sendSubs(false); } // each movie keeps its own on this device
+// The friend gets them too. added: just chosen, so they replace the friend's own; otherwise only fill a gap.
+function sendSubs(added) {
+  const text = subsKey() && stored(subsKey()), movie = file || (remote && { name: friend.name, size: remote.size });
+  if (text && movie) send({ type: 'subs', name: movie.name, size: movie.size, text, added });
+}
+function takeSubs(m) {
+  if (typeof m.name !== 'string' || !Number.isFinite(m.size) || typeof m.text !== 'string' || !m.text.startsWith('WEBVTT') || m.text.length > 2e6) return;
+  const keys = ['subs:' + `place:${m.name}:${m.size}`, 'subs:live:' + m.name]; // as this device names them for its own copy, or for one sent live
+  if (!m.added && keys.some(stored)) return;
+  for (const k of keys) store(k, m.text);
+  if (!keys.includes(subsKey())) return; // kept for when this movie is opened
+  warn('subs', ''); showSubs(m.text);
+  if (m.added) say(`${them()} added subtitles. Tap CC to hide them.`);
+}
 $('subPick').onchange = async e => {
   const f = e.target.files[0];
   e.target.value = '';
@@ -1518,7 +1533,7 @@ $('subPick').onchange = async e => {
   text = text.replace(/\r\n?/g, '\n').trim();
   if (!text.startsWith('WEBVTT')) text = 'WEBVTT\n\n' + text.replace(/(\d+:\d\d:\d\d),(\d{3})/g, '$1.$2'); // .srt has a comma before the milliseconds
   store(subsKey(), text);
-  warn('subs', ''); $('subsOn').checked = true; ccState(); showSubs(text);
+  warn('subs', ''); $('subsOn').checked = true; ccState(); showSubs(text); sendSubs(true);
 };
 const ccState = () => { $('ccBtn').setAttribute('aria-pressed', $('subsOn').checked); showCue(); };
 $('subsOn').onchange = ccState;
