@@ -1565,7 +1565,9 @@ function takeShift(m) { // the friend moved the timing: same subtitles, same mov
   const keys = subsKeys(m);
   if (m.at <= Math.max(...keys.map(k => +stored(k + ':shiftAt') || 0))) return; // ours is as new or newer
   for (const k of keys) setShift(k, m.x, m.at);
-  if (keys.includes(subsKey())) { $('subShift').value = m.x; showShift(); }
+  if (!keys.includes(subsKey())) return;
+  $('subShift').value = m.x; showShift();
+  say(m.x ? `${them()} moved the subtitles ${$('subShiftOut').textContent}` : `${them()} put the subtitles back on time`);
 }
 const ccState = () => { $('ccBtn').setAttribute('aria-pressed', $('subsOn').checked); showCue(); };
 $('subsOn').onchange = ccState;
