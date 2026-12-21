@@ -160,7 +160,7 @@
   .name b { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; line-height:1.3; font-weight:600; }
   .name small { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; color:var(--dim); }
   .switch { display:flex; gap:14px; align-items:flex-start; justify-content:space-between; padding:10px 0; cursor:pointer; }
-  .switch small { display:block; font-size:14px; color:var(--dim); }
+  .switch small, .slider small { display:block; font-size:14px; color:var(--dim); }
   .switch input { -webkit-appearance:none; appearance:none; flex:none; width:46px; height:28px; margin:0; border-radius:14px; background:#55546a; cursor:pointer; transition:background-color .15s; }
   .switch input::before { content:''; display:block; width:22px; height:22px; margin:3px; border-radius:50%; background:#fff; transition:transform .2s cubic-bezier(.2,.8,.2,1); }
   .switch input:checked { background:var(--you); }
@@ -407,6 +407,7 @@
         <label class="switch"><span>Show subtitles</span><input id="subsOn" type="checkbox" role="switch" checked></label>
         <label class="slider">Size<input id="subSize" type="range" min="0.6" max="1.8" step="0.1" value="1"></label>
         <label class="slider">Height<input id="subLift" type="range" min="2" max="60" step="1" value="6"></label>
+        <label class="slider"><span>Timing<small id="subShiftOut">On time</small></span><input id="subShift" type="range" min="-10" max="10" step="0.1" value="0"></label>
       </section>
     </div>
   </div>
@@ -1494,6 +1495,7 @@ const BAD_SUBS = 'That subtitle file has no lines this page can read. Choose an 
 function showSubs(vtt) {
   subs?.remove(); subs = null; showCue();
   $('ccBtn').hidden = $('subsPanel').hidden = !vtt;
+  $('subShift').value = stored(subsKey() + ':shift') || 0; showShift();
   if (!vtt) return;
   const t = subs = document.createElement('track'), src = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
   t.kind = 'subtitles'; t.src = src;
@@ -1505,7 +1507,7 @@ function showSubs(vtt) {
 }
 for (const e of ['seeked', 'timeupdate', 'loadedmetadata']) v.addEventListener(e, () => { if (subs) showCue(); });
 function showCue() { // worked out from the position: Chrome leaves its own list empty until the movie first moves
-  const t = v.currentTime, on = subs && $('subsOn').checked ? [...subs.track.cues || []].filter(c => c.startTime <= t && t < c.endTime) : [];
+  const t = v.currentTime - $('subShift').value, on = subs && $('subsOn').checked ? [...subs.track.cues || []].filter(c => c.startTime <= t && t < c.endTime) : [];
   const text = on.map(c => c.text.replace(/<[^>]*>/g, '')).join('\n');
   if ($('cue').firstElementChild.textContent !== text) $('cue').firstElementChild.textContent = text;
 }
@@ -1519,7 +1521,7 @@ function takeSubs(m) {
   if (typeof m.name !== 'string' || !Number.isFinite(m.size) || typeof m.text !== 'string' || !m.text.startsWith('WEBVTT') || m.text.length > 2e6) return;
   const keys = ['subs:' + `place:${m.name}:${m.size}`, 'subs:live:' + m.name]; // as this device names them for its own copy, or for one sent live
   if (!m.added && keys.some(stored)) return;
-  for (const k of keys) store(k, m.text);
+  for (const k of keys) { store(k, m.text); if (m.added) store(k + ':shift', 0); } // a new file has its own timing
   if (!keys.includes(subsKey())) return; // kept for when this movie is opened
   warn('subs', ''); showSubs(m.text);
   if (m.added) say(`${them()} added subtitles. Tap CC to hide them.`);
@@ -1534,9 +1536,17 @@ $('subPick').onchange = async e => {
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-1252').decode(bytes); } // older .srt files
   text = text.replace(/\r\n?/g, '\n').trim();
   if (!text.startsWith('WEBVTT')) text = 'WEBVTT\n\n' + text.replace(/(\d+:\d\d:\d\d),(\d{3})/g, '$1.$2'); // .srt has a comma before the milliseconds
-  store(subsKey(), text);
+  store(subsKey(), text); store(subsKey() + ':shift', 0);
   warn('subs', ''); $('subsOn').checked = true; ccState(); showSubs(text); sendSubs(true);
 };
+// Timing: moves this device's subtitles against the movie, kept per movie.
+function showShift() {
+  const x = +$('subShift').value;
+  $('subShiftOut').textContent = x ? `${Math.abs(x).toFixed(1)} s ${x > 0 ? 'later' : 'earlier'}` : 'On time';
+  $('subShift').setAttribute('aria-valuetext', $('subShiftOut').textContent);
+  fill('subShift'); showCue();
+}
+$('subShift').oninput = () => { if (subsKey()) store(subsKey() + ':shift', $('subShift').value); showShift(); };
 const ccState = () => { $('ccBtn').setAttribute('aria-pressed', $('subsOn').checked); showCue(); };
 $('subsOn').onchange = ccState;
 $('ccBtn').onclick = () => { $('subsOn').checked = !$('subsOn').checked; ccState(); };
