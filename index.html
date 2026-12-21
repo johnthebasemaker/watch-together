@@ -1503,8 +1503,10 @@ function showSubs(vtt) {
   t.track.mode = 'hidden';
   t.track.oncuechange = showCue;
 }
-function showCue() {
-  const text = subs && $('subsOn').checked ? [...subs.track.activeCues || []].map(c => c.text.replace(/<[^>]*>/g, '')).join('\n') : '';
+for (const e of ['seeked', 'timeupdate', 'loadedmetadata']) v.addEventListener(e, () => { if (subs) showCue(); });
+function showCue() { // worked out from the position: Chrome leaves its own list empty until the movie first moves
+  const t = v.currentTime, on = subs && $('subsOn').checked ? [...subs.track.cues || []].filter(c => c.startTime <= t && t < c.endTime) : [];
+  const text = on.map(c => c.text.replace(/<[^>]*>/g, '')).join('\n');
   if ($('cue').firstElementChild.textContent !== text) $('cue').firstElementChild.textContent = text;
 }
 function restoreSubs() { warn('subs', ''); showSubs(stored(subsKey()) || ''); sendSubs(false); } // each movie keeps its own on this device
