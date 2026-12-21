@@ -625,7 +625,7 @@ function hangUp() {
   pipes.clear();
   for (const c of old) c?.close();
   if (friend) friend.ahead = undefined;
-  samples = []; best = Infinity; cap = Infinity; draining = 0; landed = [];
+  samples = []; best = Infinity; cutAt = highSince = 0; landed = [];
   queue = []; asked.clear();
 }
 
@@ -667,8 +667,9 @@ function backToService(p) {
 function heal() {
   if (!peer.open) return;
   if (call && !call.open && Date.now() - calledAt > 8000) hear(peer.call(link.peer, mic));
-  // Three lanes: on a long or patchy route one lost packet then slows only a third of the movie.
-  if (live) for (let i = pipes.size; i < 3; i++) usePipe(peer.connect(link.peer, { label: 'movie', serialization: 'raw', reliable: true }));
+  // Several lanes: each slows down after a lost packet, so one loss then slows only part of the movie.
+  // Far routes recover from a loss more slowly, so they get twice as many.
+  if (live) for (let i = pipes.size; i < (best > 80 && best < Infinity ? 6 : 3); i++) usePipe(peer.connect(link.peer, { label: 'movie', serialization: 'raw', reliable: true }));
 }
 
 function connect() {
@@ -845,7 +846,7 @@ addEventListener('pagehide', () => { savePlace(); peer?.destroy(); });
 const BLOCK = 256 * 1024, PIECE = 32 * 1024, HEAD = 12; // each piece starts with: movie tag, block number, position in block
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let file = null, files = [], wanted = null, tag = 0, queue = [], rate = 1e6, sent = 0, sentRate = 0, nextSend = 0;
-let best = Infinity, cap = Infinity, draining = 0, landed = [];
+let best = Infinity, cutAt = 0, highSince = 0, landed = [];
 const pipes = new Set();
 const pumping = () => [...pipes].some(c => c.busy);
 const pipeOpen = () => [...pipes].some(c => c.open);
@@ -869,24 +870,26 @@ function usePipe(c) {
 }
 
 // Replies slowing down means the movie is filling the line and delaying the voices.
-// Then: note what the line really delivers, let it empty at half speed, and carry on just below that.
+// Keep replies within 80 ms of the bare route (the quickest one seen): creep the speed up while they are,
+// and drop to just under what really arrives as soon as they are not.
 function setRate(trip) {
-  best = Math.min(best + 1, trip);
   const now = Date.now();
-  if (trip > best + 120) {
-    const [a, b] = [landed[0], landed.at(-1)], measured = b?.[0] > a?.[0] ? (b[1] - a[1]) / (b[0] - a[0]) * 1000 : 0;
-    const line = Math.max(measured, file ? file.size / v.duration / 2 : 0, 1.5e5);
-    if (!draining) { draining = now; cap = line; }
-    cap = Math.min(cap, line);
-    rate = cap / 2;
-    if (now - draining > 4000) { // empty by now, so the route itself got longer: accept that as normal
-      best = Math.min(...samples.slice(-4).map(x => x[0]));
-      draining = 0; rate = cap * 0.9;
-    }
-  } else if (draining) {
-    if (trip < best + 50) { draining = 0; rate = cap * 0.9; }
-  } else if (pumping()) rate = Math.min(2e7, rate * (rate < cap * 0.9 ? 1.25 : 1.05));
+  best = Math.min(best, trip);
+  if (trip - best > 80) {
+    highSince ||= now;
+    const [a, b] = [landed[0], landed.at(-1)], arrived = b?.[0] > a?.[0] ? (b[1] - a[1]) / (b[0] - a[0]) * 1000 : 0;
+    const floor = Math.max(1.5e5, file ? file.size / v.duration / 2 : 0);
+    if (now - cutAt > 2 * trip) { rate = Math.max(floor, Math.min(rate, arrived || rate) * 0.85); cutAt = now; }
+    // Still slow 3 s after easing off: the route itself got longer (another network), so that is the new normal.
+    if (now - highSince > 3000) { best = Math.min(...samples.slice(-6).map(x => x[0])); highSince = 0; }
+  } else {
+    highSince = 0;
+    // Never far above what really goes out: a sudden slower line then shows as delay first, not as lost pieces.
+    const roof = Math.max(1e6, file ? 2 * file.size / v.duration : 0, sentRate * 1e6 / 8 * 1.5);
+    if (pumping() && now - cutAt > 1000) rate = Math.min(2e7, roof, rate * (trip - best < 30 ? 1.08 : 1.02));
+  }
 }
+setInterval(() => { if (pumping()) ping(); }, 250); // while sending, check the line more often than the usual twice a second
 
 const pump = () => { for (const c of pipes) if (c.open && !c.busy) run(c); };
 async function run(c) {
@@ -896,7 +899,14 @@ async function run(c) {
       const n = queue.shift(), f = file, t = tag;
       const data = new Uint8Array(await f.slice(n * BLOCK, (n + 1) * BLOCK).arrayBuffer());
       for (let o = 0; o < data.length; o += PIECE) {
-        while (pipes.has(c) && c.open && c.dataChannel.bufferedAmount > 128 * 1024) await sleep(5);
+        let left = c.dataChannel.bufferedAmount, moved = performance.now();
+        while (pipes.has(c) && c.open && c.dataChannel.bufferedAmount > 128 * 1024) {
+          await sleep(5);
+          const b = c.dataChannel.bufferedAmount;
+          if (b < left) { left = b; moved = performance.now(); }
+          // A lane that lost many pieces at once can wait many seconds before retrying: replace it instead.
+          else if (performance.now() - moved > 3000) { c.close(); break; }
+        }
         const now = performance.now();
         nextSend = Math.max(nextSend, now - 50) + PIECE / rate * 1000; // shared by all lanes
         if (nextSend - now > 4) await sleep(nextSend - now);
@@ -1019,7 +1029,7 @@ function ahead() {
 
 // ---------- Lower the movie while the friend talks ----------
 let ears, talkedAt = 0, iTalkedAt = 0;
-function meter(stream, alive, heard) {
+function meter(stream, alive, heard) { // heard: the loudness, 20 times a second
   ears ||= new AudioContext();
   ears.resume();
   const a = ears.createAnalyser(), d = new Float32Array(a.fftSize), from = ears.createMediaStreamSource(stream);
@@ -1029,19 +1039,25 @@ function meter(stream, alive, heard) {
     a.getFloatTimeDomainData(d);
     let sum = 0;
     for (const x of d) sum += x * x;
-    if (Math.sqrt(sum / d.length) > 0.02) heard();
+    heard(Math.sqrt(sum / d.length));
   }, 50);
 }
-const listen = stream => meter(stream, () => $('voice').srcObject === stream, () => { talkedAt = performance.now(); });
+// Talking is sound well above the quiet between words, so a steady background (a fan, a movie in the friend's room) does not count.
+let hush = 0.005; // follows the quietest moments: falls at once, rises about 3% a second
+const listen = stream => meter(stream, () => $('voice').srcObject === stream, x => {
+  hush = x < hush ? x : hush * 1.0015;
+  if (x > Math.max(0.02, hush * 4)) talkedAt = performance.now();
+});
 const talking = at => at > 0 && performance.now() - at < 400;
 setInterval(() => { // a ring around whoever is speaking
   $('youTile').classList.toggle('talking', talking(iTalkedAt));
   $('friendTile').classList.toggle('talking', talking(talkedAt) && connected());
 }, 120);
 setInterval(() => {
-  const low = $('duck').checked && talkedAt && performance.now() - talkedAt < 900;
-  const goal = $('movieVol').value * (low ? 0.4 : 1);
-  if (Math.abs(v.volume - goal) > 0.005) v.volume += (goal - v.volume) * (goal < v.volume ? 0.4 : 0.12); // down fast, back up gently
+  // Stays down through the short pauses between sentences, so the movie does not pump up and down while they talk.
+  const low = $('duck').checked && talkedAt && performance.now() - talkedAt < 1200;
+  const goal = $('movieVol').value * (low ? 0.45 : 1);
+  if (Math.abs(v.volume - goal) > 0.005) v.volume += (goal - v.volume) * (goal < v.volume ? 0.3 : 0.08); // down in 0.2 s, back up over a second
 }, 50);
 
 // ---------- Microphone ----------
@@ -1051,7 +1067,7 @@ async function openMic() {
     audio: { echoCancellation: clean, noiseSuppression: true, autoGainControl: true } });
   const track = next.getAudioTracks()[0];
   track.enabled = $('mute').getAttribute('aria-pressed') !== 'true';
-  setTimeout(() => { if (mic === next) meter(next, () => mic === next, () => { iTalkedAt = performance.now(); }); }, 500);
+  setTimeout(() => { if (mic === next) meter(next, () => mic === next, x => { if (x > 0.02) iTalkedAt = performance.now(); }); }, 500);
   track.onended = renewMic; // headphones unplugged, or another app took the microphone
   return next;
 }
