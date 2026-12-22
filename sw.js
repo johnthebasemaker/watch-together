@@ -14,10 +14,11 @@ addEventListener('fetch', e => {
 async function read(e) {
   const page = await clients.get(e.clientId);
   if (!page) return new Response(null, { status: 404 });
-  const start = +(/^bytes=(\d+)-/.exec(e.request.headers.get('range') || '')?.[1] || 0);
+  const [, from = 0, to] = /^bytes=(\d+)-(\d*)/.exec(e.request.headers.get('range') || '') || [], start = +from;
   const { port1, port2 } = new MessageChannel();
   const r = await new Promise(done => { port1.onmessage = m => done(m.data); page.postMessage({ start }, [port2]); });
   if (!r) return new Response(null, { status: 404 });
+  if (to) r.bytes = r.bytes.slice(0, +to - start + 1); // Safari first asks for 2 bytes and refuses to play when it gets more
   return new Response(r.bytes, { status: 206, headers: {
     'Content-Type': r.type,
     'Content-Length': r.bytes.byteLength,

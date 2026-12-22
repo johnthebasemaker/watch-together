@@ -459,7 +459,7 @@ showMode();
 addEventListener('hashchange', () => location.reload());
 
 // ---------- Shared playback state: both players follow S; the highest rev wins ----------
-// wait: play was pressed, and the streaming side will start both phones once enough is loaded.
+// wait: play was pressed; both devices go to pos, say so, and the host then starts them together.
 let S = { rev: 0, playing: false, wait: false, pos: 0, at: 0, mine: true };
 let synced = false;   // has this page shared a position with the friend since it loaded?
 let pal = { who: '', colour: null, muted: false }; // what the friend told us about themselves
@@ -471,7 +471,7 @@ const startedAt = () => S.mine ? S.at : S.at - offset;
 const target = () => S.pos + (S.playing ? Math.max(0, Date.now() - startedAt()) / 1000 : 0);
 
 const streaming = () => live && !!link?.open && !!file !== !!friend?.stream; // exactly one side has the movie file
-const going = () => S.playing || (S.wait && (!!remote || streaming()));
+const going = () => S.playing || S.wait;
 
 // A player that has just loaded, or failed, sits at 0: only trust its position when it is near the shared one.
 const here = () => v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - target()) < 5 ? v.currentTime : target();
@@ -503,7 +503,7 @@ function change(play, pos, ready = false, act = '', lead = 300) {
   if (act) saidUntil = 0; // what the friend did before this no longer fits
   away = false; meReady = theyReady = false;
   pos = Math.max(0, Math.min(pos, v.duration || Infinity));
-  const wait = play && !ready && (!!remote || streaming()), playing = play && !wait;
+  const wait = play && !ready && together(), playing = play && !wait;
   // Starting slightly in the future lets both phones begin at the same moment.
   S = { rev: S.rev + 1, playing, wait, pos, at: Date.now() + (playing ? lead : 0), mine: true, count: act === 'count' };
   sendState(act);
@@ -518,30 +518,49 @@ function seekTo(t) {
   v.currentTime = Math.min(t, v.duration);
 }
 
-// Streaming side only: stop both phones when the movie runs dry, start both when enough is loaded.
-let stuckAt = 0, need = 3;
-function watchLoading() {
-  const ok = v.readyState >= 3 && !v.seeking;
-  if (S.wait && ok && Math.abs(v.currentTime - S.pos) < 0.2 && ahead() >= need) {
-    need = 3;
-    change(true, S.pos, true);
-  } else if (S.playing && !ok && startedAt() < Date.now() && target() < (v.duration || friend?.duration || 0) - 0.5) {
+// Does starting or stalling concern both of us? An older copy of this page never says when it is set (pal.set).
+const broken = () => !!(warnings.file || warnings.jump);
+const together = () => !broken() && !pal.broken && (!!remote || streaming() || (connected() && !!file && !!friend?.stream && pal.set !== undefined));
+
+let stuckAt = 0, need = 3, saidSet = -1, needTap = false, ourPlay = false;
+// At the shared place with the picture ready (and, when streaming, enough loaded)?
+const isSet = () => S.wait && !needTap && !v.seeking && v.readyState >= (remote ? 3 : 2)
+  && Math.abs(v.currentTime - Math.min(S.pos, v.duration)) < 0.2 && (!remote || ahead() >= need);
+// Start both devices once both are set. Stop both when one of them gets stuck, so nobody watches on alone.
+function watch() {
+  const set = isSet() ? S.rev : -1;
+  if (set !== saidSet) { saidSet = set; ping(); }
+  if (S.wait) {
+    stuckAt = 0;
+    // One side starts for both; a device whose friend is gone or cannot play starts by itself.
+    const mayStart = !together() || !link || (!!remote && pal.set === undefined) || (isHost && pal.set === S.rev);
+    if (set === S.rev && mayStart) change(true, S.pos, true, S.count ? 'count' : '', S.count ? 3000 : 300);
+  } else if (S.playing && together() && (v.readyState < 3 || v.seeking || needTap) && startedAt() < Date.now() && target() < (v.duration || friend?.duration || 0) - 0.5) {
     stuckAt ||= Date.now();
-    if (Date.now() - stuckAt > 800) {
-      if (v.readyState >= 1 && v.currentTime > 0) { need = 10; stalls++; }
+    if (Date.now() - stuckAt > (remote ? 800 : 1500)) {
+      if (!needTap && v.readyState >= 1 && v.currentTime > 0) { need = 10; stalls++; }
       change(true, here());
     }
-  } else stuckAt = 0;
+  } else { stuckAt = 0; if (S.playing) need = 3; }
+}
+setInterval(() => { if (!remote && stalls) stalls--; }, 60000); // own copies: only stops close together mean the movie is too heavy
+
+// Android can leave a jump in some files (MKV above all) unfinished for ever: open the file again once, then say so.
+let reopened = false;
+function freeJump() {
+  if (remote || !v.seeking || performance.now() - seekStart < 12000 || broken()) return;
+  if (reopened) return warn('jump', 'This device cannot jump to that place in this movie file. Convert it on the Mac first, then both use the converted file.');
+  reopened = true; seekStart = performance.now(); v.src = v.src;
 }
 
 function follow() {
-  if (remote) watchLoading();
+  watch();
+  freeJump();
   render();
-  if (v.readyState < 1 || v.seeking) return;
+  if (v.readyState < 1 || (v.seeking && !warnings.jump)) return; // after a dead jump keep trying: one that lands on a key picture works
   const t = Math.min(target(), v.duration), drift = v.currentTime - t;
   if (!S.playing) {
     if (!v.paused) { ourPause = true; v.pause(); }
-    $('resume').hidden = true;
     if (Math.abs(drift) > 0.05) seekTo(t);
     return;
   }
@@ -554,7 +573,8 @@ function follow() {
     return;
   }
   if (v.paused) {
-    v.play().then(() => { $('resume').hidden = true; }, e => { if (e.name === 'NotAllowedError') $('resume').hidden = false; });
+    ourPlay = true;
+    v.play().then(() => { needTap = false; }, e => { ourPlay = false; if (e.name === 'NotAllowedError') needTap = true; });
   }
   // Big gap: jump, allowing for how long jumps take on this phone. Small gap: play 5% faster or slower.
   if (Math.abs(drift) > 0.6) {
@@ -567,6 +587,7 @@ function follow() {
 setInterval(follow, 500);
 
 v.addEventListener('seeked', () => {
+  reopened = false; warn('jump', '');
   if (S.playing) seekLag = Math.min(2, (performance.now() - seekStart) / 1000);
   follow();
 });
@@ -580,6 +601,11 @@ v.addEventListener('loadedmetadata', () => {
 v.addEventListener('pause', () => {
   if (ourPause) { ourPause = false; return; }
   if (S.playing && !v.ended && v.readyState > 0) change(false, here(), false, 'held');
+});
+// The phone itself goes on after a call or a message sound, or someone presses play on their headphones.
+v.addEventListener('play', () => {
+  if (ourPlay) { ourPlay = false; return; }
+  if (!going() && !away) change(true, here(), false, 'play');
 });
 v.addEventListener('ended', () => { if (S.playing) change(false, v.duration); });
 let retries = 0;
@@ -666,7 +692,7 @@ function backToService(p) {
 // Guest: replace a voice call or movie lane that died on its own.
 function heal() {
   if (!peer.open) return;
-  if (call && !call.open && Date.now() - calledAt > 8000) hear(peer.call(link.peer, mic));
+  if (call && (!call.open || deaf || pal.deaf) && Date.now() - calledAt > 8000) hear(peer.call(link.peer, mic));
   // Several lanes: each slows down after a lost packet, so one loss then slows only part of the movie.
   // Far routes recover from a loss more slowly, so they get twice as many.
   if (live) for (let i = pipes.size; i < (best > 80 && best < Infinity ? 6 : 3); i++) usePipe(peer.connect(link.peer, { label: 'movie', serialization: 'raw', reliable: true }));
@@ -750,7 +776,7 @@ function hear(c) {
   if (call && call !== c) call.close();
   call = c; calledAt = Date.now();
   c.on('stream', s => {
-    $('voice').srcObject = s; $('voice').play().catch(() => {});
+    $('voice').srcObject = s; playVoice();
     listen(s);
     // Clear voice: double the usual bitrate, and first in line when the network is busy.
     const out = c.peerConnection.getSenders().find(x => x.track?.kind === 'audio'), p = out?.getParameters();
@@ -761,9 +787,25 @@ function hear(c) {
   });
 }
 
+// Chrome may hold the voice back until a tap, and a phone can stop it: keep trying, and ask for the tap when needed.
+let voiceBlocked = false, deaf = false, packets = 0, flowedAt = 0;
+function playVoice() {
+  const a = $('voice');
+  if (a.srcObject && a.paused) a.play().then(() => { voiceBlocked = false; }, e => { if (e.name === 'NotAllowedError') voiceBlocked = true; });
+}
+// A call can look open while nothing arrives any more: notice, and let the guest dial again (see heal).
+setInterval(async () => {
+  playVoice();
+  let n = 0;
+  if (call?.open && connected()) for (const x of (await call.peerConnection?.getStats().catch(() => null))?.values() || []) if (x.type === 'inbound-rtp') n += x.packetsReceived;
+  if (n !== packets) { packets = n; flowedAt = Date.now(); }
+  deaf = !!call?.open && connected() && Date.now() - Math.max(flowedAt, calledAt) > 6000;
+}, 2000);
+
 const send = m => { if (link?.open) link.send(m); };
 const isMuted = () => $('mute').getAttribute('aria-pressed') === 'true';
-const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(ahead(), 1e6) : -1, stalls, received, muted: isMuted() });
+const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(ahead(), 1e6) : -1, stalls, received, muted: isMuted(),
+  set: isSet() ? S.rev : -1, tap: needTap, broken: broken(), deaf });
 const sendState = (act = '') => send({ type: 'state', act, rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt(), seen: synced, count: S.count === true });
 const sendInfo = () => send({ type: 'info', duration: v.duration || 0, key: myKey, live: invited ? null : live, name: file?.name || '', stream: file && v.duration
   ? { tag, size: file.size, type: file.type, id: `${file.size}-${file.lastModified}` } : null });
@@ -777,6 +819,7 @@ function receive(m) {
     if (friend && num(m.ahead) && num(m.stalls)) { friend.ahead = m.ahead; friend.stalls = m.stalls; }
     if (num(m.received)) landed = [...landed, [Date.now(), m.received]].slice(-4);
     if (typeof m.muted === 'boolean' && m.muted !== pal.muted) { pal.muted = m.muted; render(); }
+    if (num(m.set)) { Object.assign(pal, { set: m.set, tap: m.tap === true, broken: m.broken === true, deaf: m.deaf === true }); if (S.wait) follow(); }
   }
   if (m.type === 'me') {
     pal = { ...pal, who: String(m.who || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24), colour: colourOf(m.colour) };
@@ -897,7 +940,9 @@ async function run(c) {
   try {
     while (queue.length && pipes.has(c) && c.open && file) {
       const n = queue.shift(), f = file, t = tag;
-      const data = new Uint8Array(await f.slice(n * BLOCK, (n + 1) * BLOCK).arrayBuffer());
+      const data = new Uint8Array(await f.slice(n * BLOCK, (n + 1) * BLOCK).arrayBuffer().catch(e => {
+        warn('read', 'The movie file can no longer be read. Reload the page and choose it again.'); throw e;
+      }));
       for (let o = 0; o < data.length; o += PIECE) {
         let left = c.dataChannel.bufferedAmount, moved = performance.now();
         while (pipes.has(c) && c.open && c.dataChannel.bufferedAmount > 128 * 1024) {
@@ -918,7 +963,7 @@ async function run(c) {
         sent += body.length;
       }
     }
-  } catch { warn('file', 'The movie file can no longer be read. Reload the page and choose it again.'); }
+  } catch {} // a lane that closed while sending: the friend asks for the missing blocks again
   c.busy = false;
 }
 setInterval(() => { sentRate = sentRate * 0.6 + sent * 8 / 1e6 * 0.4; sent = 0; }, 1000);
@@ -953,7 +998,7 @@ async function openRemote(x, duration) {
   const r = remote = { ...x, type, rate: x.size / duration, src: `stream/${x.tag}` };
   try { await swReady; } catch { return warn('file', 'This browser cannot receive the movie. Open the link in Chrome, not inside another app.'); }
   if (r !== remote) return;
-  warn('file', ''); warn('sound', ''); retries = 0;
+  warn('file', ''); warn('jump', ''); warn('sound', ''); retries = 0;
   v.src = r.src;
   restoreSubs();
 }
@@ -1176,7 +1221,7 @@ function render() {
   const muted = $('mute').getAttribute('aria-pressed') === 'true' ? ' · You are muted' : '';
   $('live').textContent = (on ? 'Connected' : lost ? 'Reconnecting…' : isHost ? 'Waiting for your friend' : 'Connecting…') + muted + (on && pal.muted ? ` · ${them()} is muted` : '');
   const text = lost && blocked < 2
-    ? `Connection lost. ${going() ? 'Reconnecting…' : `Paused at ${clock(S.pos)}. It carries on by itself when your friend is back.`}`
+    ? `Connection lost. ${going() ? 'Reconnecting…' : `Paused at ${clock(S.pos)}. ${away ? 'It carries on by itself' : 'Press Play'} when your friend is back.`}`
     : on
     ? (file && friend?.stream ? (sameFile() ? 'Connected. You both have the same movie file.' : 'Connected. You can talk and watch.')
       : live && (file || friend?.stream) ? 'Connected. You can talk and watch.'
@@ -1192,9 +1237,12 @@ function render() {
   $('net').textContent = !sending || !(speed > 0) ? ''
     : (remote ? friend.name || 'Movie from your friend' : `Sending ${sentRate.toFixed(1)} Mbps`) + ` · needs ${speed.toFixed(1)} Mbps`
       + (left >= 0 ? ` · ${left >= 1e5 ? 'loaded to the end' : clock(left) + ' loaded ahead'}` : '');
-  warn('slow', sending && slow ? `The connection is slower than this movie needs (${speed.toFixed(1)} Mbps). Make a smaller copy with the converter, or wait for more to load.` : '');
-  $('loading').hidden = !(S.wait && going());
-  $('loading').textContent = remote ? 'Loading…' : 'Loading for your friend…';
+  warn('slow', sending && slow ? `The connection is slower than this movie needs (${speed.toFixed(1)} Mbps). Make a smaller copy with the converter, or wait for more to load.`
+    : !sending && slow ? 'This movie is heavy for one of your devices, so it keeps stopping. Make a smaller copy with the converter, and both use that.' : '');
+  warn('theirs', on && pal.broken ? `${them()}'s device cannot play this movie. The reason is on their screen.` : '');
+  $('resume').hidden = !(needTap && going()) && !voiceBlocked;
+  $('loading').hidden = !S.wait || Date.now() - startedAt() < 500 || !$('resume').hidden; // most starts are quicker than that
+  $('loading').textContent = !isSet() ? 'Loading…' : pal.tap ? `Waiting for ${them(false)} to tap the screen` : 'Loading for your friend…';
   label('play', going() ? 'Pause' : 'Play'); $('play').toggleAttribute('data-on', going());
   if (!dragging) $('seek').value = v.currentTime;
   fill('seek', remote && left < 1e5 ? v.currentTime + left : remote ? v.duration : 0);
@@ -1257,7 +1305,7 @@ function load(f) {
   file = f; queue = [];
   tag = crypto.getRandomValues(new Uint32Array(1))[0];
   if (url) URL.revokeObjectURL(url);
-  warn('file', ''); warn('sound', '');
+  warn('file', ''); warn('jump', ''); warn('sound', ''); reopened = false;
   playedFrom = 0;
   if (!synced && S.rev === 0) S.pos = savedPlace(f);
   sessionStorage.movie = f.name; warn('again', ''); $('reopen').hidden = true;
@@ -1329,7 +1377,10 @@ let wake;
 async function keepAwake() {
   try { wake = await navigator.wakeLock?.request('screen'); } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && mic) keepAwake(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !mic) return;
+  keepAwake(); ears?.resume(); playVoice(); follow();
+});
 
 $('enter').onclick = join;
 async function join() {
@@ -1355,14 +1406,18 @@ if (sessionStorage.joined === room) navigator.permissions?.query({ name: 'microp
   if (await movie === 'locked') $('reopen').hidden = false; else askToChoose();
 }).catch(() => {});
 // After a reload Chrome may hold sound back until the first tap.
-addEventListener('pointerdown', () => { ears?.resume(); if ($('voice').srcObject && $('voice').paused) $('voice').play().catch(() => {}); });
+// A finger only counts once it is lifted, a mouse or key at once.
+for (const e of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(e, () => { ears?.resume(); playVoice(); });
 
 $('play').onclick = () => change(!going(), v.ended && !going() ? 0 : S.wait ? S.pos : here(), false, going() ? 'pause' : 'play');
 $('back').onclick = () => change(going(), target() - 10, false, 'back');
 $('fwd').onclick = () => change(going(), target() + 10, false, 'fwd');
 $('seek').oninput = () => { dragging = true; render(); };
 $('seek').onchange = () => { dragging = false; change(going(), +$('seek').value, false, 'seek'); };
-$('resume').onclick = follow;
+$('resume').onclick = () => {
+  playVoice(); ourPlay = v.paused;
+  v.play().then(() => { needTap = false; follow(); }, e => { ourPlay = false; needTap = e.name === 'NotAllowedError'; follow(); });
+};
 $('voiceVol').oninput = () => { $('voice').volume = $('voiceVol').value; };
 v.volume = 0.7;
 $('mute').onclick = $('mute2').onclick = () => {
