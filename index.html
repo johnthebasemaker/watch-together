@@ -527,9 +527,33 @@ function nextWay() {
   const way = ways.shift(), mine = movie;
   if (way === 'plain') { v.src = movie.src; return; }
   v.removeAttribute('src'); v.load();
-  if (!way) return warn('file', `This device cannot play this movie: ${why || 'the file may be damaged or incomplete'}. Convert it on the Mac first, then choose the converted file.`);
+  if (!way) return giveUp();
   const failed = e => { if (movie === mine) { why = e; nextWay(); } };
   import('./repack.js').then(m => { if (movie === mine) stopRepack = m.repack(v, movie.source(m), failed); }, () => failed('part of this page did not load, so reload it'));
+}
+
+// A movie that opened before is not a bad file: the phone took the file away, or its player stumbled.
+async function giveUp() {
+  const mine = movie, f = file, name = titleOf(mine.name) || 'this movie';
+  if (f && !await f.slice(0, 1).arrayBuffer().catch(() => null)) {
+    for (const h of handles) {
+      const again = h.name === f.name && await h.getFile().catch(() => null);
+      if (movie !== mine) return;
+      if (again && await again.slice(0, 1).arrayBuffer().catch(() => null)) { files = files.map(x => x === f ? again : x); return load(again); }
+    }
+    if (movie === mine) warn('file', `This device can no longer read ${name}. Tap Add movies and choose it again.`);
+    return;
+  }
+  if (movie !== mine) return;
+  if (mine.opened && (mine.tries = (mine.tries || 0) + 1) <= 3) return setTimeout(() => { if (movie === mine) openMovie(mine); }, 1000);
+  warn('file', `This device cannot play ${name}: ${why || 'the file may be damaged or incomplete'}. Convert it on the Mac first, then choose the converted file.`);
+  takeTheirs();
+}
+// Our own movie does not play here, but the friend sends another one that may.
+function takeTheirs() {
+  if (!live || !file || !warnings.file || !friend?.stream || sameFile()) return;
+  file = null; sendInfo(); renderList();
+  openRemote(friend.stream, friend.duration);
 }
 
 let ourPause = false, lastSeek = 0, seekStart = 0, seekLag = 0.15, correcting = false;
@@ -620,6 +644,7 @@ v.addEventListener('loadedmetadata', () => {
   for (const id of ['seek', 'play', 'back', 'fwd']) $(id).disabled = false;
   sendInfo(); follow(); checkFiles();
 });
+v.addEventListener('loadeddata', () => { if (movie && v.videoWidth) movie.opened = true; });
 // Chrome plays the picture silently when it does not know the sound format; it then offers no sound track to record either.
 v.addEventListener('canplay', () => {
   if (ways[0] !== 'repack' || !v.captureStream) return;
@@ -647,6 +672,7 @@ v.addEventListener('error', () => {
 });
 v.addEventListener('progress', follow);
 v.addEventListener('timeupdate', () => {
+  if (movie && v.currentTime - playedFrom > 30) movie.tries = 0;
   // Chrome plays the picture silently when it does not support the sound format.
   if (v.currentTime - playedFrom > 4 && v.webkitAudioDecodedByteCount === 0)
     warn('sound', 'This movie has no sound that this device can play.');
@@ -842,7 +868,7 @@ setInterval(async () => {
 const send = m => { if (link?.open) link.send(m); };
 const isMuted = () => $('mute').getAttribute('aria-pressed') === 'true';
 const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(ahead(), 1e6) : -1, stalls, received, muted: isMuted(),
-  set: isSet() ? S.rev : -1, tap: needTap, broken: broken(), deaf });
+  set: isSet() ? S.rev : -1, tap: needTap, broken: broken(), why: warnings.file || warnings.jump || '', deaf });
 const sendState = (act = '') => send({ type: 'state', act, rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt(), seen: synced, count: S.count === true });
 const sendInfo = () => send({ type: 'info', duration: v.duration || 0, key: myKey, live: invited ? null : live, name: file?.name || '', stream: file && v.duration
   ? { tag, size: file.size, type: file.type, id: `${file.size}-${file.lastModified}` } : null });
@@ -856,7 +882,7 @@ function receive(m) {
     if (friend && num(m.ahead) && num(m.stalls)) { friend.ahead = m.ahead; friend.stalls = m.stalls; }
     if (num(m.received)) landed = [...landed, [Date.now(), m.received]].slice(-4);
     if (typeof m.muted === 'boolean' && m.muted !== pal.muted) { pal.muted = m.muted; render(); }
-    if (num(m.set)) { Object.assign(pal, { set: m.set, tap: m.tap === true, broken: m.broken === true, deaf: m.deaf === true }); if (S.wait) follow(); }
+    if (num(m.set)) { Object.assign(pal, { set: m.set, tap: m.tap === true, broken: m.broken === true, why: String(m.why || '').slice(0, 300), deaf: m.deaf === true }); if (S.wait) follow(); }
   }
   if (m.type === 'me') {
     pal = { ...pal, who: String(m.who || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24), colour: colourOf(m.colour) };
@@ -893,7 +919,7 @@ function receive(m) {
     friend = { key: typeof m.key === 'string' ? m.key : '', duration: m.duration, name: String(m.name || '').slice(0, 200), stream: good ? x : null };
     if (invited && typeof m.live === 'boolean') live = m.live; // the person who started the room decides
     if (!isHost) heal();
-    if (live && good && !file) openRemote(x, m.duration);
+    if (live && good && !file) openRemote(x, m.duration); else takeTheirs();
     checkFiles(); render();
   }
   if (m.type === 'state' && num(m.rev) && num(m.pos) && num(m.at) && typeof m.playing === 'boolean') {
@@ -1329,7 +1355,7 @@ function render() {
       + (left >= 0 ? ` · ${left >= 1e5 ? 'loaded to the end' : clock(left) + ' loaded ahead'}` : '');
   warn('slow', sending && slow ? `The connection is slower than this movie needs (${speed.toFixed(1)} Mbps). Make a smaller copy with the converter, or wait for more to load.`
     : !sending && slow ? 'This movie is heavy for one of your devices, so it keeps stopping. Make a smaller copy with the converter, and both use that.' : '');
-  warn('theirs', on && pal.broken ? `${them()}'s device cannot play this movie. The reason is on their screen.` : '');
+  warn('theirs', on && pal.broken ? pal.why ? `On ${them(false)}'s screen: “${pal.why}”` : `${them()}'s device cannot play this movie. The reason is on their screen.` : '');
   $('resume').hidden = !(needTap && going()) && !voiceBlocked && !(movieOut && ears.state !== 'running');
   $('loading').hidden = !S.wait || Date.now() - startedAt() < 500 || !$('resume').hidden; // most starts are quicker than that
   $('loading').textContent = !isSet() ? 'Loading…' : pal.tap ? `Waiting for ${them(false)} to tap the screen` : 'Loading for your friend…';
@@ -1354,7 +1380,12 @@ function render() {
 let url;
 // Adding movies only fills the list; nothing that is playing gets interrupted.
 function addFiles(list) {
-  for (const f of list) if (!files.some(x => x.name === f.name && x.size === f.size)) files.push(f);
+  for (const f of list) {
+    const i = files.findIndex(x => x.name === f.name && x.size === f.size);
+    if (i < 0) { files.push(f); continue; }
+    const old = files[i]; files[i] = f; // chosen again: the older link to it may no longer work
+    if (old === file) { if (warnings.file) load(f); else files[i] = old; }
+  }
   if (!file) {
     const f = findWanted() || (remote ? null : files[0]);
     if (f) load(f);
