@@ -101,7 +101,9 @@ export function repack(v, source, failed) {
 
   async function feed(l, at, current) {
     const { sb } = l, pieces = [], keep = d => pieces.push(d);
-    if (sb.updating && ms.readyState === 'open') sb.abort();
+    // Always start clean: half a piece left from before the jump would spoil the first new one. A removal cannot be cut short, only awaited.
+    const clean = () => { if (ms.readyState === 'open') sb.abort(); };
+    try { clean(); } catch { await idle(sb); if (!current()) return; clean(); }
     await idle(sb);
     if (!current()) return;
     if (sb.buffered.length) { sb.remove(0, Infinity); await idle(sb); }
