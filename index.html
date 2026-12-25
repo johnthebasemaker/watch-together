@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Watch Together</title>
 <!-- On a patchy network this file can be cut off: load the page again rather than leave it unable to connect. -->
+<script type="importmap">{ "imports": { "mediabunny": "./mediabunny.min.mjs" } }</script>
 <script src="peerjs.min.js" onerror="setTimeout(() => location.reload(), 700)"></script>
 <meta name="theme-color" content="#0b0b12">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Ccircle cx='11' cy='17' r='11' fill='%23ff8f61'/%3E%3Ccircle cx='23' cy='17' r='11' fill='%237cc9ff'/%3E%3Cpath d='M17 7.8a11 11 0 0 1 0 18.4 11 11 0 0 1 0-18.4Z' fill='%23fff'/%3E%3C/svg%3E">
@@ -399,6 +400,7 @@
       </section>
       <section>
         <h2>Sound</h2>
+        <label class="switch"><span>Louder, clearer sound<small>Lifts quiet speech in the movie, and your friend's voice.</small></span><input id="loud" type="checkbox" role="switch"></label>
         <label class="switch"><span>Lower the movie while your friend talks</span><input id="duck" type="checkbox" role="switch" checked></label>
         <label class="switch"><span>Turn off echo removal<small>Try this if the movie sounds thin or muffled. Headphones only.</small></span><input id="raw" type="checkbox" role="switch"></label>
       </section>
@@ -511,6 +513,25 @@ function change(play, pos, ready = false, act = '', lead = 300) {
   follow();
 }
 
+// ---------- Opening a movie: the browser plays the file itself, or repack.js prepares it while it plays ----------
+let movie = null, ways = [], stopRepack = null, why = '';
+function openMovie(m) {
+  movie = { ...m }; why = ''; warn('file', ''); warn('sound', '');
+  // Chrome opens MKV itself, but silently when the sound is AC3 or DTS, and Android can hang on a jump.
+  // A movie sent live starts sooner when Chrome reads it itself, so there only a silent one is prepared (see canplay).
+  ways = !remote && /\.(mkv|m?ts|m2ts)$/i.test(m.name) ? ['repack', 'plain'] : ['plain', 'repack'];
+  nextWay();
+}
+function nextWay() {
+  stopRepack?.(); stopRepack = null; retries = 0; playedFrom = 0;
+  const way = ways.shift(), mine = movie;
+  if (way === 'plain') { v.src = movie.src; return; }
+  v.removeAttribute('src'); v.load();
+  if (!way) return warn('file', `This device cannot play this movie: ${why || 'the file may be damaged or incomplete'}. Convert it on the Mac first, then choose the converted file.`);
+  const failed = e => { if (movie === mine) { why = e; nextWay(); } };
+  import('./repack.js').then(m => { if (movie === mine) stopRepack = m.repack(v, movie.source(m), failed); }, () => failed('part of this page did not load, so reload it'));
+}
+
 let ourPause = false, lastSeek = 0, seekStart = 0, seekLag = 0.15, correcting = false;
 
 function seekTo(t) {
@@ -548,9 +569,10 @@ setInterval(() => { if (!remote && stalls) stalls--; }, 60000); // own copies: o
 // Android can leave a jump in some files (MKV above all) unfinished for ever: open the file again once, then say so.
 let reopened = false;
 function freeJump() {
-  if (remote || !v.seeking || performance.now() - seekStart < 12000 || broken()) return;
+  if ((remote && !(ways[0] === 'repack' && got.has(blockAt))) || !v.seeking || performance.now() - seekStart < 12000 || broken()) return;
   if (reopened) return warn('jump', 'This device cannot jump to that place in this movie file. Convert it on the Mac first, then both use the converted file.');
-  reopened = true; seekStart = performance.now(); v.src = v.src;
+  reopened = true; seekStart = performance.now();
+  if (ways[0] === 'repack') nextWay(); else openMovie(movie);
 }
 
 function follow() {
@@ -592,10 +614,18 @@ v.addEventListener('seeked', () => {
   follow();
 });
 v.addEventListener('loadedmetadata', () => {
+  if (!v.videoWidth) return nextWay(); // Chrome plays only the sound when it does not know the picture format
   retries = 0;
   $('seek').max = v.duration;
   for (const id of ['seek', 'play', 'back', 'fwd']) $(id).disabled = false;
   sendInfo(); follow(); checkFiles();
+});
+// Chrome plays the picture silently when it does not know the sound format; it then offers no sound track to record either.
+v.addEventListener('canplay', () => {
+  if (ways[0] !== 'repack' || !v.captureStream) return;
+  const heard = v.captureStream().getTracks();
+  heard.forEach(t => t.stop());
+  if (!heard.some(t => t.kind === 'audio')) nextWay();
 });
 // A pause we did not ask for (phone call, screen off, headphones unplugged) pauses both phones.
 v.addEventListener('pause', () => {
@@ -610,17 +640,19 @@ v.addEventListener('play', () => {
 v.addEventListener('ended', () => { if (S.playing) change(false, v.duration); });
 let retries = 0;
 v.addEventListener('error', () => {
-  if (remote && retries++ < 3) { setTimeout(() => { if (remote) v.src = remote.src + '?' + retries; }, 1000); return; } // a dropped read, not a bad file
-  warn('file', 'This device cannot play that movie file. Convert it on the Mac first, then choose the converted file.');
+  if (!v.error) return; // late news from a way we already left
+  if (stopRepack) why ||= 'its picture could not be shown';
+  else if (remote && retries++ < 3) { setTimeout(() => { if (remote && !stopRepack) v.src = remote.src + '?' + retries; }, 1000); return; } // a dropped read, not a bad file
+  nextWay();
 });
 v.addEventListener('progress', follow);
 v.addEventListener('timeupdate', () => {
   // Chrome plays the picture silently when it does not support the sound format.
   if (v.currentTime - playedFrom > 4 && v.webkitAudioDecodedByteCount === 0)
-    warn('sound', 'This movie has no sound that Chrome can play. Convert it on the Mac first, then choose the converted file.');
+    warn('sound', 'This movie has no sound that this device can play.');
 });
 let playedFrom = 0;
-v.addEventListener('playing', () => { playedFrom = v.currentTime; });
+for (const e of ['playing', 'seeking']) v.addEventListener(e, () => { playedFrom = v.currentTime; }); // a jump is not time heard
 
 // ---------- Connection: first phone claims the room name, the other connects to it ----------
 // Most networks let the two devices talk directly. When they do not, a relay passes the (encrypted) voices on.
@@ -692,7 +724,7 @@ function backToService(p) {
 // Guest: replace a voice call or movie lane that died on its own.
 function heal() {
   if (!peer.open) return;
-  if (call && (!call.open || deaf || pal.deaf) && Date.now() - calledAt > 8000) hear(peer.call(link.peer, mic));
+  if (call && (!call.open || deaf || pal.deaf) && Date.now() - calledAt > 8000) hear(peer.call(link.peer, mic, { sdpTransform: twice }));
   // Several lanes: each slows down after a lost packet, so one loss then slows only part of the movie.
   // Far routes recover from a loss more slowly, so they get twice as many.
   if (live) for (let i = pipes.size; i < (best > 80 && best < Infinity ? 6 : 3); i++) usePipe(peer.connect(link.peer, { label: 'movie', serialization: 'raw', reliable: true }));
@@ -726,7 +758,7 @@ function connect() {
     if (p !== peer || link) { c.on('open', () => c.close()); return; } // two people only
     use(c);
   });
-  p.on('call', c => { if (p === peer && [link?.peer, pending?.peer].includes(c.peer)) { c.answer(mic); hear(c); } });
+  p.on('call', c => { if (p === peer && [link?.peer, pending?.peer].includes(c.peer)) { c.answer(mic, { sdpTransform: twice }); hear(c); } });
   p.on('disconnected', () => backToService(p));
   p.on('error', e => {
     if (p !== peer) return;
@@ -764,19 +796,24 @@ function use(c) {
     sendInfo(); sendMe(); sendSubs(false); sendShift();
     if (!invited && file) sendPick();
     sendState(); render();
-    if (!isHost) hear(peer.call(c.peer, mic));
+    if (!isHost) hear(peer.call(c.peer, mic, { sdpTransform: twice }));
   };
   if (c.open) begin(); else c.on('open', begin);
   c.on('data', m => { if (c === link) receive(m); });
   c.on('close', () => { if (c === link) lost(); });
 }
 
+// Every bit of voice travels twice, in two packets, so one lost packet is not heard (RED, put first in the list of sound formats).
+const twice = sdp => {
+  const red = /a=rtpmap:(\d+) red\/48000/i.exec(sdp)?.[1];
+  return red ? sdp.replace(/^(m=audio \S+ \S+ )(.+)$/m, (_, head, list) => head + [red, ...list.trim().split(' ').filter(x => x !== red)].join(' ')) : sdp;
+};
 function hear(c) {
   if (!c) return;
   if (call && call !== c) call.close();
   call = c; calledAt = Date.now();
   c.on('stream', s => {
-    $('voice').srcObject = s; playVoice();
+    $('voice').srcObject = s; playVoice(); setLoud();
     listen(s);
     // Clear voice: double the usual bitrate, and first in line when the network is busy.
     const out = c.peerConnection.getSenders().find(x => x.track?.kind === 'audio'), p = out?.getParameters();
@@ -795,7 +832,7 @@ function playVoice() {
 }
 // A call can look open while nothing arrives any more: notice, and let the guest dial again (see heal).
 setInterval(async () => {
-  playVoice();
+  playVoice(); if (movieOut) ears.resume();
   let n = 0;
   if (call?.open && connected()) for (const x of (await call.peerConnection?.getStats().catch(() => null))?.values() || []) if (x.type === 'inbound-rtp') n += x.packetsReceived;
   if (n !== packets) { packets = n; flowedAt = Date.now(); }
@@ -904,7 +941,7 @@ function usePipe(c) {
     if ([...pipes].filter(x => x.open).length > 1) return;
     asked.clear(); want(blockAt, true);
     retries = 0;
-    if (remote && v.error) v.src = remote.src + '?again';
+    if (remote && warnings.file) openMovie(movie);
   });
   c.on('data', d => { if (pipes.has(c) && d instanceof ArrayBuffer) arrive(c, d); });
   c.on('close', () => { // what this lane was carrying is gone: ask again on the others
@@ -998,14 +1035,14 @@ async function openRemote(x, duration) {
   const r = remote = { ...x, type, rate: x.size / duration, src: `stream/${x.tag}` };
   try { await swReady; } catch { return warn('file', 'This browser cannot receive the movie. Open the link in Chrome, not inside another app.'); }
   if (r !== remote) return;
-  warn('file', ''); warn('jump', ''); warn('sound', ''); retries = 0;
-  v.src = r.src;
+  warn('jump', '');
+  openMovie({ src: r.src, name: friend?.name || '', source: m => new m.CustomSource({ getSize: () => r.size, read: (from, to) => bytesOf(r, from, to) }) });
   restoreSubs();
 }
 function closeRemote() {
   remote = null; blockAt = 0; stalls = 0; need = 3;
   got.clear(); asked.clear();
-  for (const list of waiting.values()) for (const done of list) done(false);
+  for (const list of waiting.values()) for (const done of list) done(null);
   waiting.clear();
 }
 
@@ -1033,7 +1070,7 @@ function arrive(c, d) {
   part.filled += body.length;
   if (part.filled < size) return;
   got.set(n, part.data); asked.delete(n); c.part = null;
-  for (const done of waiting.get(n) || []) done(true);
+  for (const done of waiting.get(n) || []) done(part.data);
   waiting.delete(n);
   const last = Math.ceil(remote.size / BLOCK);
   for (const i of got.keys()) // keep the ends: the player re-reads the index there
@@ -1041,16 +1078,30 @@ function arrive(c, d) {
   want(blockAt);
 }
 
+async function blockOf(r, n) {
+  blockAt = n;
+  if (got.has(n)) { want(n); return got.get(n); }
+  const here = new Promise(done => waiting.set(n, [...(waiting.get(n) || []), done])); // gets the block itself: the store may drop it at once
+  want(n, !asked.has(n));
+  const data = await here;
+  return r === remote ? data : null;
+}
+async function bytesOf(r, from, to) { // for repack.js
+  const out = new Uint8Array(to - from);
+  for (let at = from; at < to;) {
+    const n = Math.floor(at / BLOCK), data = r === remote && await blockOf(r, n);
+    if (!data) throw new Error('another movie was opened');
+    const part = data.subarray(at - n * BLOCK, to - n * BLOCK);
+    out.set(part, at - from); at += part.length;
+  }
+  return out;
+}
 async function readBytes(start) {
   const r = remote;
   if (!r || !Number.isInteger(start) || start < 0 || start >= r.size) return null;
-  const n = blockAt = Math.floor(start / BLOCK);
-  if (!got.has(n)) {
-    const here = new Promise(done => waiting.set(n, [...(waiting.get(n) || []), done]));
-    want(n, !asked.has(n));
-    if (!await here || r !== remote) return null;
-  } else want(n);
-  const parts = [got.get(n).subarray(start - n * BLOCK)];
+  const n = Math.floor(start / BLOCK), first = await blockOf(r, n);
+  if (!first) return null;
+  const parts = [first.subarray(start - n * BLOCK)];
   for (let i = n + 1; i < n + 8 && got.has(i); i++) parts.push(got.get(i));
   return { bytes: await new Blob(parts).arrayBuffer(), type: r.type, size: r.size };
 }
@@ -1073,7 +1124,7 @@ function ahead() {
 }
 
 // ---------- Lower the movie while the friend talks ----------
-let ears, talkedAt = 0, iTalkedAt = 0;
+let ears, movieLevel = 0.7, talkedAt = 0, iTalkedAt = 0;
 function meter(stream, alive, heard) { // heard: the loudness, 20 times a second
   ears ||= new AudioContext();
   ears.resume();
@@ -1102,14 +1153,53 @@ setInterval(() => {
   // Stays down through the short pauses between sentences, so the movie does not pump up and down while they talk.
   const low = $('duck').checked && talkedAt && performance.now() - talkedAt < 1200;
   const goal = $('movieVol').value * (low ? 0.45 : 1);
-  if (Math.abs(v.volume - goal) > 0.005) v.volume += (goal - v.volume) * (goal < v.volume ? 0.3 : 0.08); // down in 0.2 s, back up over a second
+  if (Math.abs(movieLevel - goal) > 0.005) movieLevel += (goal - movieLevel) * (goal < movieLevel ? 0.3 : 0.08); // down in 0.2 s, back up over a second
+  const lifted = movieOut && $('loud').checked; // lowering comes after the lifting, which would undo it
+  v.volume = lifted ? 1 : movieLevel;
+  if (lifted) movieLift[1].gain.value = movieLevel * 1.4;
 }, 50);
 
+// ---------- Louder: lifts quiet sounds much more than loud ones, which a volume slider at its end cannot do ----------
+let movieOut = null, voiceIn = null, movieLift, voiceLift;
+function lift() {
+  const c = ears.createDynamicsCompressor(), g = ears.createGain();
+  c.threshold.value = -32; c.knee.value = 12; c.ratio.value = 4; c.attack.value = 0.005; c.release.value = 0.25;
+  c.connect(g).connect(ears.destination);
+  return [c, g];
+}
+function setLoud() {
+  const on = $('loud').checked, s = $('voice').srcObject;
+  if (!on && !movieOut) return; // never switched on: the browser plays both by itself
+  ears ||= new AudioContext(); ears.resume();
+  if (!movieOut) { movieOut = ears.createMediaElementSource(v); movieLift = lift(); voiceLift = lift(); }
+  movieOut.disconnect(); movieOut.connect(on ? movieLift[0] : ears.destination);
+  voiceIn?.disconnect(); voiceIn = null;
+  if (on && s) { voiceIn = ears.createMediaStreamSource(s); voiceIn.connect(voiceLift[0]); }
+  $('voice').muted = !!voiceIn;
+  voiceLift[1].gain.value = $('voiceVol').value * 1.4;
+}
+$('loud').checked = localStorage.loud ? localStorage.loud === 'yes' : /Android/.test(navigator.userAgent); // phones are the quiet ones
+$('loud').onchange = () => { localStorage.loud = $('loud').checked ? 'yes' : 'no'; setLoud(); };
+
 // ---------- Microphone ----------
+// Using the microphone of Bluetooth earphones turns everything you hear into thin phone-call sound.
+// This device's own microphone leaves them at full quality.
+const EARS = /bluetooth|airpods|buds|hands-?free/i, OWN = /built-?in|speakerphone|internal/i;
+async function ownMic(track) {
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'), name = track.label;
+  return (EARS.test(name) || (name === 'Default' && all.some(d => EARS.test(d.label)))) && all.find(d => OWN.test(d.label) && !EARS.test(d.label));
+}
+navigator.mediaDevices?.addEventListener('devicechange', async () => { if (mic && !renewing && await ownMic(mic.getAudioTracks()[0])) renewMic(); });
 async function openMic() {
   const clean = !$('raw').checked;
-  const next = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: clean, noiseSuppression: true, autoGainControl: true } });
+  const open = more => navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: clean, noiseSuppression: true, autoGainControl: true, ...more } });
+  let next = await open();
+  const own = await ownMic(next.getAudioTracks()[0]).catch(() => null);
+  if (own) {
+    next.getTracks().forEach(t => t.stop());
+    next = await open({ deviceId: { exact: own.deviceId } }).catch(() => open());
+  }
   const track = next.getAudioTracks()[0];
   track.enabled = $('mute').getAttribute('aria-pressed') !== 'true';
   setTimeout(() => { if (mic === next) meter(next, () => mic === next, x => { if (x > 0.02) iTalkedAt = performance.now(); }); }, 500);
@@ -1240,7 +1330,7 @@ function render() {
   warn('slow', sending && slow ? `The connection is slower than this movie needs (${speed.toFixed(1)} Mbps). Make a smaller copy with the converter, or wait for more to load.`
     : !sending && slow ? 'This movie is heavy for one of your devices, so it keeps stopping. Make a smaller copy with the converter, and both use that.' : '');
   warn('theirs', on && pal.broken ? `${them()}'s device cannot play this movie. The reason is on their screen.` : '');
-  $('resume').hidden = !(needTap && going()) && !voiceBlocked;
+  $('resume').hidden = !(needTap && going()) && !voiceBlocked && !(movieOut && ears.state !== 'running');
   $('loading').hidden = !S.wait || Date.now() - startedAt() < 500 || !$('resume').hidden; // most starts are quicker than that
   $('loading').textContent = !isSet() ? 'Loading…' : pal.tap ? `Waiting for ${them(false)} to tap the screen` : 'Loading for your friend…';
   label('play', going() ? 'Pause' : 'Play'); $('play').toggleAttribute('data-on', going());
@@ -1305,11 +1395,11 @@ function load(f) {
   file = f; queue = [];
   tag = crypto.getRandomValues(new Uint32Array(1))[0];
   if (url) URL.revokeObjectURL(url);
-  warn('file', ''); warn('jump', ''); warn('sound', ''); reopened = false;
-  playedFrom = 0;
+  warn('jump', ''); reopened = false;
   if (!synced && S.rev === 0) S.pos = savedPlace(f);
   sessionStorage.movie = f.name; warn('again', ''); $('reopen').hidden = true;
-  v.src = url = URL.createObjectURL(f);
+  url = URL.createObjectURL(f);
+  openMovie({ src: url, name: f.name, source: m => new m.BlobSource(f) });
   restoreSubs(); renderList(); checkFiles();
 }
 
@@ -1395,7 +1485,7 @@ async function join() {
   sessionStorage.joined = room;
   $('side').append($('meStep')); // name and colour can still change in the room
   $('join').hidden = true; $('room').hidden = false;
-  keepAwake(); connect();
+  setLoud(); keepAwake(); connect();
 }
 // Reloaded in the middle of a movie: go straight back in with the microphone on.
 if (sessionStorage.joined === room) navigator.permissions?.query({ name: 'microphone' }).then(async p => {
@@ -1418,8 +1508,8 @@ $('resume').onclick = () => {
   playVoice(); ourPlay = v.paused;
   v.play().then(() => { needTap = false; follow(); }, e => { ourPlay = false; needTap = e.name === 'NotAllowedError'; follow(); });
 };
-$('voiceVol').oninput = () => { $('voice').volume = $('voiceVol').value; };
-v.volume = 0.7;
+$('voiceVol').oninput = () => { $('voice').volume = $('voiceVol').value; if (voiceLift) voiceLift[1].gain.value = $('voiceVol').value * 1.4; };
+v.volume = movieLevel;
 $('mute').onclick = $('mute2').onclick = () => {
   const muted = $('mute').getAttribute('aria-pressed') !== 'true';
   mic.getAudioTracks()[0].enabled = !muted;
