@@ -519,7 +519,8 @@ function openMovie(m) {
   movie = { ...m }; why = ''; warn('file', ''); warn('sound', '');
   // Chrome opens MKV itself, but silently when the sound is AC3 or DTS, and Android can hang on a jump.
   // A movie sent live starts sooner when Chrome reads it itself, so there only a silent one is prepared (see canplay).
-  ways = !remote && /\.(mkv|m?ts|m2ts)$/i.test(m.name) ? ['repack', 'plain'] : ['plain', 'repack'];
+  // Last way for a live movie: the friend's device converts it while it plays. Once that was needed, go straight to it.
+  ways = remote?.turned ? ['turned'] : !remote && /\.(mkv|m?ts|m2ts)$/i.test(m.name) ? ['repack', 'plain'] : ['plain', 'repack', ...remote?.converts ? ['turned'] : []];
   nextWay();
 }
 function nextWay() {
@@ -529,7 +530,12 @@ function nextWay() {
   v.removeAttribute('src'); v.load();
   if (!way) return giveUp();
   const failed = e => { if (movie === mine) { why = e; nextWay(); } };
-  import('./repack.js').then(m => { if (movie === mine) stopRepack = m.repack(v, movie.source(m), failed); }, () => failed('part of this page did not load, so reload it'));
+  import('./repack.js').then(async m => {
+    const sent = way === 'turned' ? await askConverted(mine) : undefined;
+    if (movie !== mine) return;
+    if (sent === null) return failed(`${why || 'it does not open here'}, and your friend's device cannot convert it`);
+    stopRepack = m.repack(v, sent ? null : movie.source(m), failed, sent);
+  }, () => failed('part of this page did not load, so reload it'));
 }
 
 // A movie that opened before is not a bad file: the phone took the file away, or its player stumbled.
@@ -546,13 +552,14 @@ async function giveUp() {
   }
   if (movie !== mine) return;
   if (mine.opened && (mine.tries = (mine.tries || 0) + 1) <= 3) return setTimeout(() => { if (movie === mine) openMovie(mine); }, 1000);
-  warn('file', `This device cannot play ${name}: ${why || 'the file may be damaged or incomplete'}. Convert it on the Mac first, then choose the converted file.`);
+  warn('file', `This device cannot play ${name}: ${why || 'the file may be damaged or incomplete'}. ${!live && /picture format/.test(why)
+    ? 'Start a new room with “Only me” on the device that can play it: it converts the movie while you both watch.' : 'Convert it on the Mac first, then choose the converted file.'}`);
   takeTheirs();
 }
 // Our own movie does not play here, but the friend sends another one that may.
 function takeTheirs() {
-  if (!live || !file || !warnings.file || !friend?.stream || sameFile()) return;
-  file = null; sendInfo(); renderList();
+  if (!live || !file || !warnings.file || !friend?.stream || (sameFile() && !friend.stream.converts)) return;
+  file = null; stopTurning(); sendInfo(); renderList();
   openRemote(friend.stream, friend.duration);
 }
 
@@ -591,11 +598,14 @@ function watch() {
 setInterval(() => { if (!remote && stalls) stalls--; }, 60000); // own copies: only stops close together mean the movie is too heavy
 
 // Android can leave a jump in some files (MKV above all) unfinished for ever: open the file again once, then say so.
-let reopened = false;
+let reopened = false, heldSince = 0;
 function freeJump() {
-  if ((remote && !(ways[0] === 'repack' && got.has(blockAt))) || !v.seeking || performance.now() - seekStart < 12000 || broken()) return;
+  const held = v.seeking && [...Array(v.buffered.length).keys()].some(i => v.buffered.start(i) <= v.currentTime && v.buffered.end(i) > v.currentTime + 1);
+  heldSince = held ? heldSince || performance.now() : 0;
+  if (remote?.turned) { if (!held || performance.now() - heldSince < 3000 || broken()) return; } // counted from when the movie is here: converting and a slow line take their time
+  else if ((remote && !(ways[0] === 'repack' && got.has(blockAt))) || !v.seeking || performance.now() - seekStart < 12000 || broken()) return;
   if (reopened) return warn('jump', 'This device cannot jump to that place in this movie file. Convert it on the Mac first, then both use the converted file.');
-  reopened = true; seekStart = performance.now();
+  reopened = true; seekStart = performance.now(); heldSince = 0;
   if (ways[0] === 'repack') nextWay(); else openMovie(movie);
 }
 
@@ -667,7 +677,7 @@ let retries = 0;
 v.addEventListener('error', () => {
   if (!v.error) return; // late news from a way we already left
   if (stopRepack) why ||= 'its picture could not be shown';
-  else if (remote && retries++ < 3) { setTimeout(() => { if (remote && !stopRepack) v.src = remote.src + '?' + retries; }, 1000); return; } // a dropped read, not a bad file
+  else if (remote && !/NO_SUPPORTED_STREAMS/.test(v.error.message) && retries++ < 3) { setTimeout(() => { if (remote && !stopRepack) v.src = remote.src + '?' + retries; }, 1000); return; } // a dropped read, not a bad file
   nextWay();
 });
 v.addEventListener('progress', follow);
@@ -871,7 +881,7 @@ const ping = () => send({ type: 'ping', t: Date.now(), ahead: remote ? Math.min(
   set: isSet() ? S.rev : -1, tap: needTap, broken: broken(), why: warnings.file || warnings.jump || '', deaf });
 const sendState = (act = '') => send({ type: 'state', act, rev: S.rev, playing: S.playing, wait: S.wait, pos: S.pos, at: startedAt(), seen: synced, count: S.count === true });
 const sendInfo = () => send({ type: 'info', duration: v.duration || 0, key: myKey, live: invited ? null : live, name: file?.name || '', stream: file && v.duration
-  ? { tag, size: file.size, type: file.type, id: `${file.size}-${file.lastModified}` } : null });
+  ? { tag, size: file.size, type: file.type, id: `${file.size}-${file.lastModified}`, converts: 'VideoEncoder' in window } : null });
 
 function receive(m) {
   const num = Number.isFinite;
@@ -898,15 +908,30 @@ function receive(m) {
     const mine = findWanted();
     if (mine) { if (mine !== file) { load(mine); say(`${them()} chose ${wanted.name}`); } }
     else if (live && file) { // we lack this one, so receive it live
-      file = null; sendInfo(); renderList();
+      file = null; stopTurning(); sendInfo(); renderList();
       if (friend?.stream && friend.name === wanted.name) openRemote(friend.stream, friend.duration);
     }
     checkFiles(); render();
   }
   if (m.type === 'want' && live && file && Array.isArray(m.blocks)) {
-    const ok = m.blocks.filter(n => Number.isInteger(n) && n >= 0 && n * BLOCK < file.size);
+    if (num(m.tag) && m.tag !== (turned?.tag ?? tag)) {
+      if (m.tag !== tag) return send({ type: 'turned', tag: m.tag, lost: true }); // from before a reload here
+      turned = null; queue = [];
+    }
+    const ok = m.blocks.filter(n => Number.isInteger(n) && n >= 0 && (turned || n * BLOCK < file.size));
+    if (turned) turned.upTo = Math.max(turned.upTo, ...ok.map(n => n + 8));
     queue = (m.drop ? ok : [...queue, ...ok]).slice(0, 200);
     pump();
+  }
+  if (m.type === 'able' && live && file && m.of === tag) able();
+  if (m.type === 'turn' && live && file && m.of === tag && num(m.tag) && num(m.at)) turn(m.tag, Math.max(0, m.at));
+  if (m.type === 'answer' && m.of === remote?.of) answered?.(num(m.rate) && m.rate > 0 && /^video\/mp4; codecs="[\w., -]+"$/.test(m.mime) ? m : null);
+  if (m.type === 'turned' && remote?.turned && m.tag === remote.tag) {
+    if (m.lost === true) { stalls = 0; openMovie(movie); }
+    else if (Number.isInteger(m.blocks) && m.blocks >= 0) { // the end is known now
+      remote.size = m.blocks * BLOCK;
+      for (const [n, list] of waiting) if (n >= m.blocks) { for (const done of list) done(null); waiting.delete(n); asked.delete(n); }
+    } else { why = 'the conversion stopped'; nextWay(); }
   }
   if (m.type === 'pong' && num(m.t) && num(m.now)) {
     const trip = Date.now() - m.t;
@@ -984,28 +1009,70 @@ function setRate(trip) {
   if (trip - best > 80) {
     highSince ||= now;
     const [a, b] = [landed[0], landed.at(-1)], arrived = b?.[0] > a?.[0] ? (b[1] - a[1]) / (b[0] - a[0]) * 1000 : 0;
-    const floor = Math.max(1.5e5, file ? file.size / v.duration / 2 : 0);
+    const floor = Math.max(1.5e5, file && !turned ? needs() / 2 : 0);
     if (now - cutAt > 2 * trip) { rate = Math.max(floor, Math.min(rate, arrived || rate) * 0.85); cutAt = now; }
     // Still slow 3 s after easing off: the route itself got longer (another network), so that is the new normal.
     if (now - highSince > 3000) { best = Math.min(...samples.slice(-6).map(x => x[0])); highSince = 0; }
   } else {
     highSince = 0;
     // Never far above what really goes out: a sudden slower line then shows as delay first, not as lost pieces.
-    const roof = Math.max(1e6, file ? 2 * file.size / v.duration : 0, sentRate * 1e6 / 8 * 1.5);
+    const roof = Math.max(1e6, file ? 2 * needs() : 0, sentRate * 1e6 / 8 * 1.5);
     if (pumping() && now - cutAt > 1000) rate = Math.min(2e7, roof, rate * (trip - best < 30 ? 1.08 : 1.02));
   }
 }
 setInterval(() => { if (pumping()) ping(); }, 250); // while sending, check the line more often than the usual twice a second
+
+// A friend whose device cannot show the picture gets the movie converted, from the place where they are, a little ahead of them.
+let turner = null, turned = null; // who converts this movie; the conversion under way, kept as blocks like those of a file
+const needs = () => turned ? turner.c.rate : file.size / v.duration; // bytes per second
+function stopTurning() { turner?.c?.stop(); turner = turned = null; }
+async function able() {
+  const mine = turner ||= { c: null }, of = tag;
+  try {
+    if (!mine.c) { const m = await import('./repack.js'), c = await m.converter(new m.BlobSource(file)); if (mine !== turner) return c.stop(); mine.c = c; }
+    send({ type: 'answer', of, mime: mine.c.type, rate: mine.c.rate });
+  } catch (e) { if (mine === turner) { turner = null; send({ type: 'answer', of }); } }
+}
+async function turn(tag, at) {
+  if (!turner?.c) return;
+  const t = turned = { tag, blocks: new Map(), count: 0, upTo: 16, last: Infinity };
+  queue = [];
+  let part = new Uint8Array(BLOCK), full = 0;
+  const give = d => {
+    for (let o = 0; o < d.length;) {
+      const some = d.subarray(o, o + BLOCK - full);
+      part.set(some, full); full += some.length; o += some.length;
+      if (full < BLOCK) continue;
+      t.blocks.set(t.count++, part); part = new Uint8Array(BLOCK); full = 0;
+      t.blocks.delete(t.count - 200); // 50 MB stay, for pieces lost on the way
+    }
+  };
+  try {
+    await turner.c.run(at, give, async () => { while (t === turned && t.count > t.upTo) await sleep(50); return t === turned; });
+    if (t !== turned) return;
+    if (full) { // fill the last block up with an MP4 box that players skip
+      const left = BLOCK - full, box = new Uint8Array(left < 8 ? left + BLOCK : left);
+      new DataView(box.buffer).setUint32(0, box.length); box.set([102, 114, 101, 101], 4); give(box); // 'free'
+    }
+    t.last = t.count;
+    send({ type: 'turned', tag, blocks: t.last });
+  } catch { if (t === turned) { turned = null; send({ type: 'turned', tag }); } }
+}
+async function madeBlock(t, n) {
+  while (t === turned && n >= t.count && n < t.last) await sleep(20);
+  return t === turned ? t.blocks.get(n) : null;
+}
 
 const pump = () => { for (const c of pipes) if (c.open && !c.busy) run(c); };
 async function run(c) {
   c.busy = true;
   try {
     while (queue.length && pipes.has(c) && c.open && file) {
-      const n = queue.shift(), f = file, t = tag;
-      const data = new Uint8Array(await f.slice(n * BLOCK, (n + 1) * BLOCK).arrayBuffer().catch(e => {
+      const n = queue.shift(), f = file, made = turned, t = made ? made.tag : tag;
+      const data = made ? await madeBlock(made, n) : new Uint8Array(await f.slice(n * BLOCK, (n + 1) * BLOCK).arrayBuffer().catch(e => {
         warn('read', 'The movie file can no longer be read. Reload the page and choose it again.'); throw e;
       }));
+      if (!data) continue;
       for (let o = 0; o < data.length; o += PIECE) {
         let left = c.dataChannel.bufferedAmount, moved = performance.now();
         while (pipes.has(c) && c.open && c.dataChannel.bufferedAmount > 128 * 1024) {
@@ -1018,7 +1085,7 @@ async function run(c) {
         const now = performance.now();
         nextSend = Math.max(nextSend, now - 50) + PIECE / rate * 1000; // shared by all lanes
         if (nextSend - now > 4) await sleep(nextSend - now);
-        if (!pipes.has(c) || !c.open || f !== file) break;
+        if (!pipes.has(c) || !c.open || f !== file || made !== turned) break;
         const body = data.subarray(o, o + PIECE), out = new Uint8Array(HEAD + body.length), h = new DataView(out.buffer);
         h.setUint32(0, t); h.setUint32(4, n); h.setUint32(8, o);
         out.set(body, HEAD);
@@ -1029,7 +1096,14 @@ async function run(c) {
   } catch {} // a lane that closed while sending: the friend asks for the missing blocks again
   c.busy = false;
 }
-setInterval(() => { sentRate = sentRate * 0.6 + sent * 8 / 1e6 * 0.4; sent = 0; }, 1000);
+let tight = 0; // seconds in a row that the line, or this device, was too slow for the converted movie
+setInterval(() => {
+  sentRate = sentRate * 0.6 + sent * 8 / 1e6 * 0.4; sent = 0;
+  tight = turned && connected() && pumping() && friend?.ahead >= 0 && friend.ahead < 10 && sentRate < needs() * 8 / 1e6 * 1.1 ? tight + 1 : 0;
+  if (tight < 8 || !turner.c.fit(sentRate * 0.7e6)) return;
+  send({ type: 'turned', tag: turned.tag, lost: true }); // the friend opens it again, lighter now
+  turned = null; queue = []; tight = 0;
+}, 1000);
 
 // ---------- Receiving the movie: keep up to 96 MB loaded ahead of what is playing ----------
 const AHEAD = 384, BEHIND = 32, ASK = 32;
@@ -1052,13 +1126,15 @@ const swReady = (async () => {
 swReady.catch(() => {});
 
 async function openRemote(x, duration) {
-  if (remote?.id === x.id && remote.size === x.size) { // same movie after a reconnect: keep what is loaded
-    remote.tag = x.tag; asked.clear(); want(blockAt, true);
+  if (remote?.id === x.id && remote.bytes === x.size) { // same movie after a reconnect: keep what is loaded
+    if (remote.turned && remote.of !== x.tag) { remote.of = x.tag; return openMovie(movie); } // reloaded over there: the conversion is gone
+    if (!remote.turned) remote.tag = remote.of = x.tag;
+    asked.clear(); want(blockAt, true);
     return;
   }
   closeRemote();
   const type = /^video\/[\w.+-]+$/.test(x.type) ? x.type : 'video/mp4';
-  const r = remote = { ...x, type, rate: x.size / duration, src: `stream/${x.tag}` };
+  const r = remote = { ...x, type, rate: x.size / duration, src: `stream/${x.tag}`, of: x.tag, bytes: x.size, duration, converts: x.converts === true, turned: false };
   try { await swReady; } catch { return warn('file', 'This browser cannot receive the movie. Open the link in Chrome, not inside another app.'); }
   if (r !== remote) return;
   warn('jump', '');
@@ -1066,8 +1142,11 @@ async function openRemote(x, duration) {
   restoreSubs();
 }
 function closeRemote() {
-  remote = null; blockAt = 0; stalls = 0; need = 3;
-  got.clear(); asked.clear();
+  remote = null; stalls = 0; need = 3;
+  forget();
+}
+function forget() {
+  blockAt = 0; got.clear(); asked.clear();
   for (const list of waiting.values()) for (const done of list) done(null);
   waiting.clear();
 }
@@ -1077,10 +1156,11 @@ function want(n, jump = false) {
   if (!remote || !pipeOpen()) return;
   if (jump) asked.clear();
   const last = Math.ceil(remote.size / BLOCK), blocks = [];
+  const far = remote.turned ? 150 : AHEAD; // the friend's device keeps only the last 200 converted blocks
   const add = i => { if (i < last && !got.has(i) && !asked.has(i)) { asked.add(i); blocks.push(i); } };
   if (jump) { add(n); for (const i of waiting.keys()) add(i); }
-  for (let i = n; i < Math.min(last, n + AHEAD) && asked.size < ASK; i++) add(i);
-  if (blocks.length) send({ type: 'want', drop: jump, blocks });
+  for (let i = n; i < Math.min(last, n + far) && asked.size < ASK; i++) add(i);
+  if (blocks.length) send({ type: 'want', tag: remote.tag, drop: jump, blocks });
 }
 
 function arrive(c, d) {
@@ -1102,6 +1182,28 @@ function arrive(c, d) {
   for (const i of got.keys()) // keep the ends: the player re-reads the index there
     if ((i < blockAt - BEHIND || i > blockAt + AHEAD + ASK) && i > 3 && i < last - 8) got.delete(i);
   want(blockAt);
+}
+
+// The friend's device converts: ask whether it can, then for everything from one place on.
+let answered = null;
+async function askConverted(mine) {
+  const r = remote;
+  if (!r) return null;
+  send({ type: 'able', of: r.of });
+  const a = await Promise.race([new Promise(done => { answered = done; }), sleep(15000)]);
+  if (!a || movie !== mine || r !== remote) return null;
+  r.turned = true; r.rate = a.rate;
+  return { type: a.mime, duration: r.duration, at: () => Math.min(target(), r.duration), parts: at => partsFrom(r, at) };
+}
+async function* partsFrom(r, at) {
+  const t = r.tag = crypto.getRandomValues(new Uint32Array(1))[0];
+  forget(); r.size = Infinity;
+  send({ type: 'turn', of: r.of, tag: t, at });
+  for (let n = 0; n * BLOCK < r.size; n++) {
+    const data = await blockOf(r, n);
+    if (!data || r.tag !== t) return;
+    yield data;
+  }
 }
 
 async function blockOf(r, n) {
@@ -1349,11 +1451,11 @@ function render() {
     : isHost ? `Waiting for your friend in room ${showCode()}. Tap Invite friend to send the link.` : `Connecting to room ${showCode()}…`;
   if ($('status').textContent !== text) $('status').textContent = text;
   const sending = streaming(), left = remote ? ahead() : friend?.ahead, slow = Math.max(stalls, friend?.stalls || 0) >= 3;
-  const speed = sending ? (remote ? remote.rate : file.size / v.duration) * 8 / 1e6 : 0;
+  const speed = sending ? (remote ? remote.rate : needs()) * 8 / 1e6 : 0;
   $('net').textContent = !sending || !(speed > 0) ? ''
-    : (remote ? friend.name || 'Movie from your friend' : `Sending ${sentRate.toFixed(1)} Mbps`) + ` · needs ${speed.toFixed(1)} Mbps`
+    : (remote ? (friend.name || 'Movie from your friend') + (remote.turned ? ' · converted on the way' : '') : `${turned ? 'Converting and sending' : 'Sending'} ${sentRate.toFixed(1)} Mbps`) + ` · needs ${speed.toFixed(1)} Mbps`
       + (left >= 0 ? ` · ${left >= 1e5 ? 'loaded to the end' : clock(left) + ' loaded ahead'}` : '');
-  warn('slow', sending && slow ? `The connection is slower than this movie needs (${speed.toFixed(1)} Mbps). Make a smaller copy with the converter, or wait for more to load.`
+  warn('slow', sending && (turned || remote?.turned) ? '' : sending && slow ? `The connection is slower than this movie needs (${speed.toFixed(1)} Mbps). Make a smaller copy with the converter, or wait for more to load.`
     : !sending && slow ? 'This movie is heavy for one of your devices, so it keeps stopping. Make a smaller copy with the converter, and both use that.' : '');
   warn('theirs', on && pal.broken ? pal.why ? `On ${them(false)}'s screen: “${pal.why}”` : `${them()}'s device cannot play this movie. The reason is on their screen.` : '');
   $('resume').hidden = !(needTap && going()) && !voiceBlocked && !(movieOut && ears.state !== 'running');
@@ -1423,7 +1525,7 @@ function renderList() {
 function load(f) {
   ourPause = false;
   closeRemote();
-  file = f; queue = [];
+  stopTurning(); file = f; queue = [];
   tag = crypto.getRandomValues(new Uint32Array(1))[0];
   if (url) URL.revokeObjectURL(url);
   warn('jump', ''); reopened = false;
@@ -1706,7 +1808,7 @@ function showCue() { // worked out from the position: Chrome leaves its own list
 }
 function restoreSubs() { warn('subs', ''); showSubs(stored(subsKey()) || ''); sendSubs(false); sendShift(); } // each movie keeps its own on this device
 // The friend gets them too. added: just chosen, so they replace the friend's own; otherwise only fill a gap.
-const onScreen = () => file || (remote && { name: friend.name, size: remote.size });
+const onScreen = () => file || (remote && { name: friend.name, size: remote.bytes });
 const subsKeys = m => ['subs:' + `place:${m.name}:${m.size}`, 'subs:live:' + m.name]; // as this device names them for its own copy, or for one sent live
 const okMovie = m => typeof m.name === 'string' && Number.isFinite(m.size);
 function sendSubs(added) {
