@@ -1318,10 +1318,20 @@ async function ownMic(track) {
   return (EARS.test(name) || (name === 'Default' && all.some(d => EARS.test(d.label)))) && all.find(d => OWN.test(d.label) && !EARS.test(d.label));
 }
 navigator.mediaDevices?.addEventListener('devicechange', async () => { if (mic && !renewing && await ownMic(mic.getAudioTracks()[0])) renewMic(); });
+// Chrome can leave the request unanswered for ever, without an error. An open "Allow?" question is not that.
+function tellIfStuck(asked) {
+  const say = text => { if ($('room').hidden) $('joinError').textContent = text; else warn('mic', text); };
+  let answered = false;
+  const timer = setInterval(async () => {
+    const p = await navigator.permissions?.query({ name: 'microphone' }).catch(() => null);
+    if (p?.state === 'granted' && !answered) say('Chrome is not turning on the microphone. Close other tabs that use it, then reload this page. If that does not help, quit Chrome and open it again.');
+  }, 8000);
+  return asked.finally(() => { answered = true; clearInterval(timer); say(''); });
+}
 async function openMic() {
   const clean = !$('raw').checked;
-  const open = more => navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: clean, noiseSuppression: true, autoGainControl: true, ...more } });
+  const open = more => tellIfStuck(navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: clean, noiseSuppression: true, autoGainControl: true, ...more } }));
   let next = await open();
   const own = await ownMic(next.getAudioTracks()[0]).catch(() => null);
   if (own) {
